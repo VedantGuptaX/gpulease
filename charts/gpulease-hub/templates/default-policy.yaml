@@ -1,0 +1,23 @@
+{{- /* Created once. Your later edits are never overwritten by an upgrade. */ -}}
+{{- if not (lookup "gpulease.dev/v1alpha1" "ApprovalPolicy" "" "default") }}
+# Who must approve what. Edit freely; changes apply to new requests only.
+apiVersion: gpulease.dev/v1alpha1
+kind: ApprovalPolicy
+metadata:
+  name: default
+  annotations: { helm.sh/resource-policy: keep }
+spec:
+  approvalTimeout: 24h
+  wholeGPUThresholdPercent: 85   # share of a card's memory from which slices count as a whole GPU
+  rules:
+    - name: own-environment
+      approvers: [own]
+    - name: whole-gpu-from-dev
+      match: { environments: [dev], wholeGPU: true }
+      approvers: [prod]
+  emergencyReclaim:
+    force:
+      enabled: false
+      protectedEnvironments: [prod]
+    notice: 15m
+{{- end }}

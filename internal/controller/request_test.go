@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -38,7 +39,7 @@ func TestRequestAdmission(t *testing.T) {
 				Status: v1alpha1.GPURequestStatus{Phase: c.already}}
 			cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(ns, request).WithStatusSubresource(request).Build()
 			key := types.NamespacedName{Namespace: "team", Name: "r"}
-			if _, err := (&RequestReconciler{cl}).Reconcile(context.Background(), ctrl.Request{NamespacedName: key}); err != nil {
+			if _, err := (&RequestReconciler{Client: cl}).Reconcile(context.Background(), ctrl.Request{NamespacedName: key}); err != nil {
 				t.Fatal(err)
 			}
 			var got v1alpha1.GPURequest
@@ -49,5 +50,60 @@ func TestRequestAdmission(t *testing.T) {
 				t.Errorf("got %s/%q, want %s/%q", got.Status.Phase, got.Status.Environment, c.wantPhase, c.wantEnv)
 			}
 		})
+	}
+}
+
+func TestDecideAndExpire(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	yes := true
+	policy := &v1alpha1.ApprovalPolicy{ObjectMeta: metav1.ObjectMeta{Name: v1alpha1.DefaultPolicyName}, Spec: v1alpha1.ApprovalPolicySpec{
+		ApprovalTimeout: metav1.Duration{Duration: time.Hour}, WholeGPUThresholdPercent: 85,
+		Rules: []v1alpha1.ApprovalRule{
+			{Name: "own", Approvers: []string{"own"}},
+			{Name: "dev-whole", Match: v1alpha1.RuleMatch{Environments: []string{"dev"}, WholeGPU: &yes}, Approvers: []string{"prod"}},
+		}}}
+	cluster := &v1alpha1.GPUCluster{ObjectMeta: metav1.ObjectMeta{Name: "a"}, Status: v1alpha1.GPUClusterStatus{Pools: []v1alpha1.GPUPool{
+		{Resource: "nvidia.com/gpu", Model: "H200", MemoryMiB: 144384},
+		{Resource: "nvidia.com/mig-1g.18gb", Model: "H200", MemoryMiB: 18432},
+	}}}
+	start := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	request := func(name string, count int32, at time.Time) *v1alpha1.GPURequest {
+		return &v1alpha1.GPURequest{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team", CreationTimestamp: metav1.NewTime(at)},
+			Spec:       v1alpha1.GPURequestSpec{Resource: "nvidia.com/mig-1g.18gb", Count: count},
+			Status:     v1alpha1.GPURequestStatus{Phase: v1alpha1.RequestPending, Environment: "dev"},
+		}
+	}
+	first, second := request("first", 4, start), request("second", 3, start.Add(time.Minute))
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(policy, cluster, first, second).
+		WithStatusSubresource(first, second).Build()
+	now := start
+	r := &RequestReconciler{Client: cl, Now: func() time.Time { return now }}
+	run := func(name string) v1alpha1.GPURequest {
+		key := types.NamespacedName{Namespace: "team", Name: name}
+		if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key}); err != nil {
+			t.Fatal(err)
+		}
+		var got v1alpha1.GPURequest
+		if err := cl.Get(context.Background(), key, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := run("first"); got.Status.Approvers != "dev" {
+		t.Errorf("4 slices: approvers %q, want dev", got.Status.Approvers)
+	}
+	if got := run("second"); got.Status.Approvers != "dev,prod" {
+		t.Errorf("3 more slices: approvers %q, want dev,prod", got.Status.Approvers)
+	}
+	now = start.Add(30 * time.Minute)
+	if got := run("first"); got.Status.Phase != v1alpha1.RequestPending {
+		t.Errorf("before the deadline: %s", got.Status.Phase)
+	}
+	now = start.Add(2 * time.Hour)
+	if got := run("first"); got.Status.Phase != v1alpha1.RequestExpired {
+		t.Errorf("after the deadline: %s", got.Status.Phase)
 	}
 }

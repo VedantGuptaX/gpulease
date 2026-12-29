@@ -11,6 +11,7 @@ metadata: { name: gpulease-hub }
 rules:
   - { apiGroups: [gpulease.dev], resources: [gpurequests], verbs: [get, list, watch] }
   - { apiGroups: [gpulease.dev], resources: [gpurequests/status], verbs: [update, patch] }
+  - { apiGroups: [gpulease.dev], resources: [approvalpolicies, gpuclusters], verbs: [get, list, watch] }
   - { apiGroups: [""], resources: [namespaces], verbs: [get, list, watch] }
 ---
 # Source: gpulease-hub/templates/hub.yaml

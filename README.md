@@ -6,12 +6,13 @@ GPUs are expensive and there are never enough of them. GPULease treats every GPU
 you borrow: with an owner, a purpose, an approval and an expiry. Nothing sits reserved and idle.
 
 > **Status: early development.** Clusters can report their GPU capacity to a central hub.
-> You can file GPU requests, but approvals and leases are not available yet: requests wait in `Pending`.
+> You can file GPU requests and see who must approve them. Approving and leases are not available yet.
 
 ## What works today
 - One hub that lists every registered GPU cluster.
 - An agent in each cluster that reports whole GPUs and MIG slices: model, memory, total, used and free, every 30 seconds.
 - GPU requests: filed per namespace, validated, and immutable once filed. The namespace label sets the environment.
+- Approval rules you can edit: each request records which environment admins must approve it, and expires if unanswered.
 - Argo CD ApplicationSets that install Kueue and the NVIDIA GPU Operator on registered clusters.
 
 ```console
@@ -37,6 +38,32 @@ kubectl label namespace team-dev gpulease.dev/environment=dev
 kubectl apply -f examples/request.yaml
 kubectl get gpurequests -n team-dev
 ```
+
+## Approval rules
+One `ApprovalPolicy` named `default` decides who must approve. All matching rules add up, and if none match,
+nothing can be approved.
+
+```yaml
+approvalTimeout: 24h
+wholeGPUThresholdPercent: 85
+rules:
+  - name: own-environment
+    approvers: [own]
+  - name: whole-gpu-from-dev
+    match: { environments: [dev], wholeGPU: true }
+    approvers: [prod]
+```
+
+A request counts as a whole GPU when the memory it asks for, together with the namespace's other open slice
+requests, reaches the threshold share of one card. If a memory size is unknown, the request waits.
+Editing the policy affects new requests only.
+
+```bash
+kubectl get gpurequests -A        # the Approvers column shows who must approve
+kubectl edit approvalpolicy default
+```
+
+The `emergencyReclaim` settings are accepted but not acted on until leases exist.
 
 ## Install with plain YAML
 Replace every `REPLACE_` value in `install/`, then apply. No images are published yet, so build and push your own first
@@ -79,7 +106,8 @@ what it needs to help you install and extend GPULease.
 ## Roadmap
 - [x] GPU capacity discovery across clusters
 - [x] `GPURequest` and `GPULease` resources
-- [ ] Configurable approval policies with per-environment admins
+- [x] Configurable approval policies
+- [ ] Roles, approving and rejecting
 - [ ] Placement, expiry and reclaim through Kueue
 - [ ] Monitoring dashboards and alerts
 - [ ] `gpulease` command-line tool

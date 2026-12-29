@@ -4,8 +4,8 @@ Lets teams request, approve and run GPU work across several Kubernetes clusters 
 
 ## Status
 Early development. What exists today: clusters report GPU capacity to the hub; users can file `GPURequest`s,
-which get an environment and wait in `Pending`.
-Not built yet: roles, approvals, granting leases (the `GPULease` type exists, nothing creates it), placement,
+which get an environment and the list of required approvers, wait in `Pending`, and expire if unanswered.
+Not built yet: roles, approving or rejecting, emergency reclaim (its rule exists in code, nothing calls it), granting leases (the `GPULease` type exists, nothing creates it), placement,
 monitoring, the `gpulease` CLI.
 Do not describe or call anything from the second list as if it existed.
 
@@ -17,6 +17,10 @@ Do not describe or call anything from the second list as if it existed.
 - `GPURequest` (namespaced on the hub): resource, count, duration, purpose, optional cluster. The spec is immutable.
   The environment is read from the namespace label `gpulease.dev/environment`, never from the request.
   Phases: Pending, Queued, Active, Released, Expired, Reclaimed, Rejected.
+- `ApprovalPolicy` (cluster-scoped, only `default` is read): additive rules, `approvalTimeout`, `wholeGPUThresholdPercent`,
+  `emergencyReclaim`. Approvers are recorded on the request once; later policy edits do not change them. It fails closed:
+  no policy, no matching rule or unknown memory leaves the request `Pending`. Rules live in `internal/approval` (pure Go).
+  Forced reclaim can never target a protected environment (`prod` if the list is empty).
 - `GPULease` (namespaced): a grant for a request; only `expiresAt` may change.
 
 GPU capacity comes from Kubernetes node allocatable and pod limits, not from metrics.
@@ -28,6 +32,7 @@ MIG slices are resources named `nvidia.com/mig-<profile>` (mixed strategy).
 | `api/v1alpha1` | API types (run `make generate` after changing them) |
 | `cmd/agent`, `cmd/hub` | Agent and hub entry points |
 | `internal/controller` | Hub reconcilers |
+| `internal/approval` | Who must approve, as pure functions |
 | `examples/` | Sample resources |
 | `internal/discovery` | Turns nodes and pods into GPU pools |
 | `charts/` | Helm charts for hub and agent |
@@ -60,6 +65,7 @@ Needs: Argo CD (with ApplicationSets) on the hub, and GPU nodes that meet NVIDIA
    Check: `kubectl get gpuclusters` on the hub shows the cluster with a recent heartbeat.
 
 ## Rules for agents
+- Ask a human before changing the `ApprovalPolicy`, especially `emergencyReclaim.force`.
 - Never edit a request's status by hand to skip approval.
 - Never print or commit kubeconfigs or tokens.
 - Ask a human before registering or removing a cluster, or changing how a GPU is sliced.

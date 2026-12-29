@@ -32,6 +32,9 @@ spec:
     - jsonPath: .status.phase
       name: Phase
       type: string
+    - jsonPath: .status.approvers
+      name: Approvers
+      type: string
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -96,6 +99,32 @@ spec:
           status:
             description: GPURequestStatus is written only by the hub.
             properties:
+              approvals:
+                description: Approvals are decided once, from the policy in force
+                  at that moment.
+                items:
+                  description: RequiredApproval is one environment whose admin must
+                    approve, and the rules that asked for it.
+                  properties:
+                    environment:
+                      type: string
+                    rules:
+                      items:
+                        type: string
+                      type: array
+                  required:
+                  - environment
+                  - rules
+                  type: object
+                type: array
+              approveBy:
+                format: date-time
+                type: string
+              approvers:
+                description: Approvers is the same list as text, for display.
+                type: string
+              countedAsWholeGPU:
+                type: boolean
               environment:
                 type: string
               lease:
@@ -113,6 +142,9 @@ spec:
                 - Reclaimed
                 - Rejected
                 type: string
+              policyGeneration:
+                format: int64
+                type: integer
             type: object
         required:
         - spec

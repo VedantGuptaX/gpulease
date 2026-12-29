@@ -4,6 +4,138 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.23.0
+  name: approvalpolicies.gpulease.dev
+spec:
+  group: gpulease.dev
+  names:
+    kind: ApprovalPolicy
+    listKind: ApprovalPolicyList
+    plural: approvalpolicies
+    singular: approvalpolicy
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: ApprovalPolicySpec holds every approval setting.
+            properties:
+              approvalTimeout:
+                default: 24h
+                maxLength: 32
+                type: string
+                x-kubernetes-validations:
+                - message: approvalTimeout must be positive
+                  rule: duration(self) > duration('0s')
+              emergencyReclaim:
+                default: {}
+                description: EmergencyReclaim configures taking capacity back for
+                  an urgent request.
+                properties:
+                  force:
+                    default:
+                      enabled: false
+                    description: ForceReclaim lets the super admin take capacity without
+                      the owner's approval.
+                    properties:
+                      enabled:
+                        default: false
+                        type: boolean
+                      protectedEnvironments:
+                        description: ProtectedEnvironments can never be force-reclaimed.
+                          If empty, prod is protected.
+                        items:
+                          type: string
+                        type: array
+                    required:
+                    - enabled
+                    type: object
+                  notice:
+                    default: 15m
+                    description: Notice is the time a workload gets before its capacity
+                      is taken.
+                    type: string
+                type: object
+              rules:
+                description: All matching rules add up.
+                items:
+                  description: ApprovalRule adds approvers to the requests it matches.
+                  properties:
+                    approvers:
+                      description: Approvers are environment names whose admin must
+                        approve, or "own".
+                      items:
+                        type: string
+                      minItems: 1
+                      type: array
+                    match:
+                      description: RuleMatch selects requests. Every field that is
+                        set must match; an empty match selects all.
+                      properties:
+                        environments:
+                          items:
+                            type: string
+                          type: array
+                        resources:
+                          items:
+                            type: string
+                          type: array
+                        wholeGPU:
+                          description: WholeGPU matches requests that amount to a
+                            whole card (true) or do not (false), judged by memory.
+                          type: boolean
+                      type: object
+                    name:
+                      minLength: 1
+                      type: string
+                  required:
+                  - approvers
+                  - name
+                  type: object
+                type: array
+              wholeGPUThresholdPercent:
+                default: 85
+                description: WholeGPUThresholdPercent is the share of one card's memory
+                  from which slices count as a whole GPU.
+                format: int32
+                maximum: 100
+                minimum: 1
+                type: integer
+            required:
+            - rules
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: the policy must be named default
+          rule: self.metadata.name == 'default'
+    served: true
+    storage: true
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
   name: gpuclusters.gpulease.dev
 spec:
   group: gpulease.dev
@@ -228,6 +360,9 @@ spec:
     - jsonPath: .status.phase
       name: Phase
       type: string
+    - jsonPath: .status.approvers
+      name: Approvers
+      type: string
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -292,6 +427,32 @@ spec:
           status:
             description: GPURequestStatus is written only by the hub.
             properties:
+              approvals:
+                description: Approvals are decided once, from the policy in force
+                  at that moment.
+                items:
+                  description: RequiredApproval is one environment whose admin must
+                    approve, and the rules that asked for it.
+                  properties:
+                    environment:
+                      type: string
+                    rules:
+                      items:
+                        type: string
+                      type: array
+                  required:
+                  - environment
+                  - rules
+                  type: object
+                type: array
+              approveBy:
+                format: date-time
+                type: string
+              approvers:
+                description: Approvers is the same list as text, for display.
+                type: string
+              countedAsWholeGPU:
+                type: boolean
               environment:
                 type: string
               lease:
@@ -309,6 +470,9 @@ spec:
                 - Reclaimed
                 - Rejected
                 type: string
+              policyGeneration:
+                format: int64
+                type: integer
             type: object
         required:
         - spec

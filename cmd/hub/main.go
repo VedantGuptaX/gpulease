@@ -23,7 +23,7 @@ func main() {
 		Scheme: scheme, LeaderElection: true, LeaderElectionID: "hub.gpulease.dev",
 	})
 	must(err)
-	must((&controller.RequestReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr))
+	must((&controller.RequestReconciler{Client: mgr.GetClient(), Reader: mgr.GetAPIReader()}).SetupWithManager(mgr))
 	must(mgr.Start(ctrl.SetupSignalHandler()))
 }
 

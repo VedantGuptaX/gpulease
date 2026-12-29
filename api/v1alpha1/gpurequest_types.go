@@ -45,6 +45,20 @@ type GPURequestStatus struct {
 	Environment string       `json:"environment,omitempty"`
 	Message     string       `json:"message,omitempty"`
 	Lease       string       `json:"lease,omitempty"`
+
+	// Approvals are decided once, from the policy in force at that moment.
+	Approvals []RequiredApproval `json:"approvals,omitempty"`
+	// Approvers is the same list as text, for display.
+	Approvers         string       `json:"approvers,omitempty"`
+	CountedAsWholeGPU bool         `json:"countedAsWholeGPU,omitempty"`
+	PolicyGeneration  int64        `json:"policyGeneration,omitempty"`
+	ApproveBy         *metav1.Time `json:"approveBy,omitempty"`
+}
+
+// RequiredApproval is one environment whose admin must approve, and the rules that asked for it.
+type RequiredApproval struct {
+	Environment string   `json:"environment"`
+	Rules       []string `json:"rules"`
 }
 
 // +kubebuilder:object:root=true
@@ -55,6 +69,7 @@ type GPURequestStatus struct {
 // +kubebuilder:printcolumn:name="Count",type=integer,JSONPath=`.spec.count`
 // +kubebuilder:printcolumn:name="Duration",type=string,JSONPath=`.spec.duration`
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
+// +kubebuilder:printcolumn:name="Approvers",type=string,JSONPath=`.status.approvers`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 type GPURequest struct {
 	metav1.TypeMeta   `json:",inline"`
