@@ -39,6 +39,10 @@ MIG slices are resources named `nvidia.com/mig-<profile>` (mixed strategy).
     make generate
 
 ## Install
+Two routes: the Helm steps below, or plain manifests in `install/hub/` and `install/agent/` (replace every `REPLACE_`
+value, then `kubectl apply -f`). The files there are generated: change the charts, then run `make install-yaml`.
+Never commit a filled-in hub kubeconfig.
+
 Needs: Argo CD (with ApplicationSets) on the hub, and GPU nodes that meet NVIDIA GPU Operator requirements.
 
 1. Hub: build the image with `docker build --build-arg CMD=hub`, push it, then

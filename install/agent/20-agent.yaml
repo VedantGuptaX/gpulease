@@ -1,0 +1,43 @@
+---
+# Source: gpulease-agent/templates/agent.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: gpulease-agent, namespace: gpulease }
+---
+# Source: gpulease-agent/templates/agent.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: gpulease-agent }
+rules:
+  - { apiGroups: [""], resources: [nodes, pods], verbs: [get, list, watch] }
+---
+# Source: gpulease-agent/templates/agent.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: gpulease-agent }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: gpulease-agent }
+subjects: [{ kind: ServiceAccount, name: gpulease-agent, namespace: gpulease }]
+---
+# Source: gpulease-agent/templates/agent.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: gpulease-agent, namespace: gpulease }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: gpulease-agent } }
+  template:
+    metadata: { labels: { app: gpulease-agent } }
+    spec:
+      serviceAccountName: gpulease-agent
+      securityContext: { runAsNonRoot: true, runAsUser: 65532 }
+      containers:
+        - name: agent
+          image: "REPLACE_WITH_REGISTRY/gpulease-agent:REPLACE_WITH_TAG"
+          env:
+            - { name: CLUSTER_NAME, value: "REPLACE_WITH_CLUSTER_NAME" }
+            - { name: HUB_KUBECONFIG, value: /etc/hub/kubeconfig }
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { memory: 128Mi } }
+          volumeMounts: [{ name: hub, mountPath: /etc/hub, readOnly: true }]
+      volumes:
+        - name: hub
+          secret: { secretName: hub-kubeconfig }

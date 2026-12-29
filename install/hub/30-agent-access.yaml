@@ -1,0 +1,17 @@
+# The identity agents use to report to the hub.
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: gpulease-agent, namespace: gpulease }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: gpulease-agent }
+rules:
+  - { apiGroups: [gpulease.dev], resources: [gpuclusters], verbs: [get, list, create] }
+  - { apiGroups: [gpulease.dev], resources: [gpuclusters/status], verbs: [get, update, patch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: gpulease-agent }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: gpulease-agent }
+subjects: [{ kind: ServiceAccount, name: gpulease-agent, namespace: gpulease }]

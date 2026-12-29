@@ -38,6 +38,19 @@ kubectl apply -f examples/request.yaml
 kubectl get gpurequests -n team-dev
 ```
 
+## Install with plain YAML
+Replace every `REPLACE_` value in `install/`, then apply. No images are published yet, so build and push your own first
+(`docker build --build-arg CMD=hub .` and `--build-arg CMD=agent .`).
+
+```bash
+# on the hub
+kubectl apply -f install/hub/
+# on each GPU cluster
+kubectl apply -f install/agent/
+```
+
+These manifests install GPULease only. Each GPU cluster also needs its GPU drivers and device plugin, and Kueue.
+
 ## How it fits together
 
 ```

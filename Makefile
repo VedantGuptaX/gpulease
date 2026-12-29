@@ -1,4 +1,4 @@
-.PHONY: build test generate
+.PHONY: build test generate install-yaml
 
 build:
 	go build ./...
@@ -8,5 +8,10 @@ test:
 
 generate:
 	go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.23.0 object crd paths=./api/... output:crd:dir=charts/gpulease-hub/crds
+
+install-yaml:
+	cat charts/gpulease-hub/crds/*.yaml > install/hub/10-crds.yaml
+	helm template gpulease-hub charts/gpulease-hub -n gpulease --set image.repository=REPLACE_WITH_REGISTRY/gpulease-hub --set image.tag=REPLACE_WITH_TAG > install/hub/20-hub.yaml
+	helm template gpulease-agent charts/gpulease-agent -n gpulease --set clusterName=REPLACE_WITH_CLUSTER_NAME --set image.repository=REPLACE_WITH_REGISTRY/gpulease-agent --set image.tag=REPLACE_WITH_TAG > install/agent/20-agent.yaml
 
 -include lab/lab.mk
