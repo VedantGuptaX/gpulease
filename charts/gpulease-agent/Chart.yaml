@@ -1,0 +1,4 @@
+apiVersion: v2
+name: gpulease-agent
+description: Reports a GPU cluster's capacity to the hub
+version: 0.1.0

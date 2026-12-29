@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: gpulease-agent }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: {{ .Release.Name }} }
+rules:
+  - { apiGroups: [""], resources: [nodes, pods], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: {{ .Release.Name }} }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ .Release.Name }} }
+subjects: [{ kind: ServiceAccount, name: gpulease-agent, namespace: {{ .Release.Namespace }} }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: gpulease-agent }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: gpulease-agent } }
+  template:
+    metadata: { labels: { app: gpulease-agent } }
+    spec:
+      serviceAccountName: gpulease-agent
+      securityContext: { runAsNonRoot: true, runAsUser: 65532 }
+      containers:
+        - name: agent
+          image: "{{ required "image.repository is required" .Values.image.repository }}:{{ required "image.tag is required" .Values.image.tag }}"
+          env:
+            - { name: CLUSTER_NAME, value: {{ required "clusterName is required" .Values.clusterName | quote }} }
+            - { name: HUB_KUBECONFIG, value: /etc/hub/kubeconfig }
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { memory: 128Mi } }
+          volumeMounts: [{ name: hub, mountPath: /etc/hub, readOnly: true }]
+      volumes:
+        - name: hub
+          secret: { secretName: {{ .Values.hubKubeconfigSecret }} }

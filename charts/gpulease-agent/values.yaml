@@ -1,0 +1,5 @@
+clusterName: ""          # required: unique name for this cluster on the hub
+hubKubeconfigSecret: hub-kubeconfig   # Secret with key "kubeconfig"
+image:
+  repository: ""         # required
+  tag: ""                # required

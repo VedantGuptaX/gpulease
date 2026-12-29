@@ -1,0 +1,25 @@
+# Installs the NVIDIA GPU Operator (drivers, device plugin, MIG manager, DCGM exporter) on GPU clusters.
+# Clusters that already run it: label them gpulease.dev/gpu-operator=external to skip.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata: { name: gpu-operator, namespace: argocd }
+spec:
+  goTemplate: true
+  generators:
+    - clusters:
+        selector:
+          matchLabels: { gpulease.dev/role: gpu }
+          matchExpressions: [{ key: gpulease.dev/gpu-operator, operator: NotIn, values: [external] }]
+  template:
+    metadata: { name: 'gpu-operator-{{.name}}' }
+    spec:
+      project: default
+      destination: { name: '{{.name}}', namespace: gpu-operator }
+      source:
+        repoURL: https://helm.ngc.nvidia.com/nvidia
+        chart: gpu-operator
+        targetRevision: v26.7.3
+        helm: { values: "mig:\n  strategy: mixed\n" }
+      syncPolicy:
+        automated: {}
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]

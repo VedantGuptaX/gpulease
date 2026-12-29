@@ -1,0 +1,93 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: gpuclusters.gpulease.dev
+spec:
+  group: gpulease.dev
+  names:
+    kind: GPUCluster
+    listKind: GPUClusterList
+    plural: gpuclusters
+    singular: gpucluster
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.pools[*].resource
+      name: Resources
+      type: string
+    - jsonPath: .status.pools[*].total
+      name: Total
+      type: string
+    - jsonPath: .status.pools[*].free
+      name: Free
+      type: string
+    - jsonPath: .status.lastHeartbeat
+      name: Heartbeat
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          status:
+            description: GPUClusterStatus is written by the agent running in that
+              cluster.
+            properties:
+              lastHeartbeat:
+                format: date-time
+                type: string
+              pools:
+                items:
+                  description: GPUPool is the capacity of one GPU resource in a cluster,
+                    for example whole H200s or one MIG size.
+                  properties:
+                    free:
+                      format: int64
+                      type: integer
+                    memoryMiB:
+                      format: int64
+                      type: integer
+                    model:
+                      type: string
+                    resource:
+                      type: string
+                    total:
+                      format: int64
+                      type: integer
+                    used:
+                      format: int64
+                      type: integer
+                  required:
+                  - free
+                  - memoryMiB
+                  - model
+                  - resource
+                  - total
+                  - used
+                  type: object
+                type: array
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

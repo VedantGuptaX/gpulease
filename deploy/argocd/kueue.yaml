@@ -1,0 +1,22 @@
+# Installs Kueue on every registered cluster labelled gpulease.dev/role=gpu.
+apiVersion: v1
+kind: Secret
+metadata: { name: repo-kueue, namespace: argocd, labels: { argocd.argoproj.io/secret-type: repository } }
+stringData: { name: kueue, type: helm, enableOCI: "true", url: registry.k8s.io/kueue/charts }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata: { name: kueue, namespace: argocd }
+spec:
+  goTemplate: true
+  generators:
+    - clusters: { selector: { matchLabels: { gpulease.dev/role: gpu } } }
+  template:
+    metadata: { name: 'kueue-{{.name}}' }
+    spec:
+      project: default
+      destination: { name: '{{.name}}', namespace: kueue-system }
+      source: { repoURL: registry.k8s.io/kueue/charts, chart: kueue, targetRevision: 0.21.2, helm: { releaseName: kueue } }
+      syncPolicy:
+        automated: {}
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
