@@ -6,11 +6,12 @@ GPUs are expensive and there are never enough of them. GPULease treats every GPU
 you borrow: with an owner, a purpose, an approval and an expiry. Nothing sits reserved and idle.
 
 > **Status: early development.** Clusters can report their GPU capacity to a central hub.
-> Requests, approvals and leases are being built next and are not available yet.
+> You can file GPU requests, but approvals and leases are not available yet: requests wait in `Pending`.
 
 ## What works today
 - One hub that lists every registered GPU cluster.
 - An agent in each cluster that reports whole GPUs and MIG slices: model, memory, total, used and free, every 30 seconds.
+- GPU requests: filed per namespace, validated, and immutable once filed. The namespace label sets the environment.
 - Argo CD ApplicationSets that install Kueue and the NVIDIA GPU Operator on registered clusters.
 
 ```console
@@ -26,6 +27,15 @@ Each pool describes one GPU resource:
   total: 7
   used: 1
   free: 6
+```
+
+## Request a GPU
+
+```bash
+kubectl create namespace team-dev
+kubectl label namespace team-dev gpulease.dev/environment=dev
+kubectl apply -f examples/request.yaml
+kubectl get gpurequests -n team-dev
 ```
 
 ## How it fits together
@@ -55,7 +65,7 @@ what it needs to help you install and extend GPULease.
 
 ## Roadmap
 - [x] GPU capacity discovery across clusters
-- [ ] `GPURequest` and `GPULease` resources
+- [x] `GPURequest` and `GPULease` resources
 - [ ] Configurable approval policies with per-environment admins
 - [ ] Placement, expiry and reclaim through Kueue
 - [ ] Monitoring dashboards and alerts

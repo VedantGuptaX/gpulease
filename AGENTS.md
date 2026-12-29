@@ -3,14 +3,21 @@
 Lets teams request, approve and run GPU work across several Kubernetes clusters from one place.
 
 ## Status
-Early development. What exists today: clusters report their GPU capacity to the hub.
-Not built yet: roles, requests, approvals, leases, placement, monitoring, the `gpulease` CLI.
+Early development. What exists today: clusters report GPU capacity to the hub; users can file `GPURequest`s,
+which get an environment and wait in `Pending`.
+Not built yet: roles, approvals, granting leases (the `GPULease` type exists, nothing creates it), placement,
+monitoring, the `gpulease` CLI.
 Do not describe or call anything from the second list as if it existed.
 
 ## Architecture
 - **Hub cluster:** holds one `GPUCluster` object per GPU cluster. Argo CD on the hub installs components on GPU clusters.
 - **GPU cluster:** NVIDIA GPU Operator, Kueue and the `gpulease-agent`. The agent connects out to the hub; the hub does not call the agent.
 - `GPUCluster` (`gpulease.dev/v1alpha1`, cluster-scoped): `status.pools[]` with resource, model, memory, total, used, free, plus `status.lastHeartbeat` every 30s.
+
+- `GPURequest` (namespaced on the hub): resource, count, duration, purpose, optional cluster. The spec is immutable.
+  The environment is read from the namespace label `gpulease.dev/environment`, never from the request.
+  Phases: Pending, Queued, Active, Released, Expired, Reclaimed, Rejected.
+- `GPULease` (namespaced): a grant for a request; only `expiresAt` may change.
 
 GPU capacity comes from Kubernetes node allocatable and pod limits, not from metrics.
 MIG slices are resources named `nvidia.com/mig-<profile>` (mixed strategy).
@@ -19,7 +26,9 @@ MIG slices are resources named `nvidia.com/mig-<profile>` (mixed strategy).
 | Path | Contents |
 |---|---|
 | `api/v1alpha1` | API types (run `make generate` after changing them) |
-| `cmd/agent` | Agent entry point |
+| `cmd/agent`, `cmd/hub` | Agent and hub entry points |
+| `internal/controller` | Hub reconcilers |
+| `examples/` | Sample resources |
 | `internal/discovery` | Turns nodes and pods into GPU pools |
 | `charts/` | Helm charts for hub and agent |
 | `deploy/argocd` | ApplicationSets for Kueue and the GPU Operator |
@@ -32,7 +41,9 @@ MIG slices are resources named `nvidia.com/mig-<profile>` (mixed strategy).
 ## Install
 Needs: Argo CD (with ApplicationSets) on the hub, and GPU nodes that meet NVIDIA GPU Operator requirements.
 
-1. Hub: `helm install gpulease-hub charts/gpulease-hub`
+1. Hub: build the image with `docker build --build-arg CMD=hub`, push it, then
+   `helm install gpulease-hub charts/gpulease-hub -n gpulease --create-namespace --set image.repository=<repo> --set image.tag=<tag>`
+   (Helm does not upgrade CRDs: on upgrade run `kubectl apply -f charts/gpulease-hub/crds/`.)
    Check: `kubectl get crd gpuclusters.gpulease.dev`
 2. Register each GPU cluster in Argo CD with the label `gpulease.dev/role=gpu`.
    Add `gpulease.dev/gpu-operator=external` if it already runs the GPU Operator.
@@ -41,10 +52,11 @@ Needs: Argo CD (with ApplicationSets) on the hub, and GPU nodes that meet NVIDIA
    webhook rejects new Deployments before then. If the agent install still fails with a webhook error, retry it. Create the Secret `hub-kubeconfig` (key `kubeconfig`) for a hub identity that can
    get, list and create `gpuclusters` and update `gpuclusters/status`, then
    `helm install gpulease-agent charts/gpulease-agent -n gpulease --set clusterName=<name> --set image.repository=<repo> --set image.tag=<tag>`
-   No agent image is published yet; build it from the `Dockerfile`.
+   No images are published yet; build them from the `Dockerfile` (`CMD=agent` is the default).
    Check: `kubectl get gpuclusters` on the hub shows the cluster with a recent heartbeat.
 
 ## Rules for agents
+- Never edit a request's status by hand to skip approval.
 - Never print or commit kubeconfigs or tokens.
 - Ask a human before registering or removing a cluster, or changing how a GPU is sliced.
 - Update this file in the same change as the behaviour it describes.

@@ -1,0 +1,103 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: gpuleases.gpulease.dev
+spec:
+  group: gpulease.dev
+  names:
+    kind: GPULease
+    listKind: GPULeaseList
+    plural: gpuleases
+    shortNames:
+    - glease
+    singular: gpulease
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.cluster
+      name: Cluster
+      type: string
+    - jsonPath: .spec.resource
+      name: Resource
+      type: string
+    - jsonPath: .spec.count
+      name: Count
+      type: integer
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .spec.expiresAt
+      name: Expires
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: GPULeaseSpec is capacity granted to a request. Only the expiry
+              may change.
+            properties:
+              cluster:
+                type: string
+              count:
+                format: int32
+                minimum: 1
+                type: integer
+              expiresAt:
+                format: date-time
+                type: string
+              request:
+                type: string
+              resource:
+                type: string
+            required:
+            - cluster
+            - count
+            - expiresAt
+            - request
+            - resource
+            type: object
+            x-kubernetes-validations:
+            - message: only expiresAt can change
+              rule: self.request == oldSelf.request && self.cluster == oldSelf.cluster
+                && self.resource == oldSelf.resource && self.count == oldSelf.count
+          status:
+            description: GPULeaseStatus is written only by the hub.
+            properties:
+              phase:
+                description: LeasePhase is the state of a granted lease.
+                enum:
+                - Active
+                - Expiring
+                - Released
+                - Expired
+                - Reclaimed
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
