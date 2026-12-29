@@ -1,0 +1,12 @@
+# Label the namespace first:
+#   kubectl create namespace team-dev && kubectl label namespace team-dev gpulease.dev/environment=dev
+apiVersion: gpulease.dev/v1alpha1
+kind: GPURequest
+metadata:
+  name: training
+  namespace: team-dev
+spec:
+  resource: nvidia.com/gpu
+  count: 1
+  duration: 4h
+  purpose: fine-tuning test run

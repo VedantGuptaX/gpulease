@@ -2,3 +2,4 @@ apiVersion: v2
 name: gpulease-hub
 description: Hub components of the GPULease
 version: 0.1.0
+kubeVersion: ">=1.36.0-0"

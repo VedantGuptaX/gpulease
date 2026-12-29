@@ -1,0 +1,102 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: rolemappings.gpulease.dev
+spec:
+  group: gpulease.dev
+  names:
+    kind: RoleMapping
+    listKind: RoleMappingList
+    plural: rolemappings
+    singular: rolemapping
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: RoleMappingSpec links logins to roles.
+            properties:
+              environments:
+                items:
+                  description: EnvironmentRoles says who administers and who belongs
+                    to one environment.
+                  properties:
+                    admins:
+                      description: Admins file requests for this environment and approve
+                        where it is listed.
+                      properties:
+                        groups:
+                          items:
+                            type: string
+                          type: array
+                        users:
+                          items:
+                            type: string
+                          type: array
+                      type: object
+                    members:
+                      description: Members can only view.
+                      properties:
+                        groups:
+                          items:
+                            type: string
+                          type: array
+                        users:
+                          items:
+                            type: string
+                          type: array
+                      type: object
+                    name:
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              superAdmins:
+                description: SuperAdmins edit the policy and this mapping, and label
+                  namespaces.
+                properties:
+                  groups:
+                    items:
+                      type: string
+                    type: array
+                  users:
+                    items:
+                      type: string
+                    type: array
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: the mapping must be named default
+          rule: self.metadata.name == 'default'
+    served: true
+    storage: true

@@ -4,8 +4,8 @@ Lets teams request, approve and run GPU work across several Kubernetes clusters 
 
 ## Status
 Early development. What exists today: clusters report GPU capacity to the hub; users can file `GPURequest`s,
-which get an environment and the list of required approvers, wait in `Pending`, and expire if unanswered.
-Not built yet: roles, approving or rejecting, emergency reclaim (its rule exists in code, nothing calls it), granting leases (the `GPULease` type exists, nothing creates it), placement,
+which environment admins approve or reject. Approved requests wait in `Queued`; unanswered ones expire.
+Not built yet: notifications, emergency reclaim (its rule exists in code, nothing calls it), granting leases (the `GPULease` type exists, nothing creates it), placement,
 monitoring, the `gpulease` CLI.
 Do not describe or call anything from the second list as if it existed.
 
@@ -21,6 +21,12 @@ Do not describe or call anything from the second list as if it existed.
   `emergencyReclaim`. Approvers are recorded on the request once; later policy edits do not change them. It fails closed:
   no policy, no matching rule or unknown memory leaves the request `Pending`. Rules live in `internal/approval` (pure Go).
   Forced reclaim can never target a protected environment (`prod` if the list is empty).
+- `RoleMapping` (cluster-scoped, only `default`): login users and groups to super admin, environment admin, member.
+  The hub turns it into RoleBindings (`internal/controller/access.go`); admission policies in
+  `charts/gpulease-hub/templates/access.yaml` enforce who may file, sign and label namespaces.
+- `GPUApproval` (namespaced, immutable): one signature. `spec.approver` and a request's `spec.requestedBy` are stamped
+  from the login by the cluster. Counting is in `internal/approval/evaluate.go`: filing signs for the own environment,
+  one person signs once, any rejection wins. Needs Kubernetes 1.36+.
 - `GPULease` (namespaced): a grant for a request; only `expiresAt` may change.
 
 GPU capacity comes from Kubernetes node allocatable and pod limits, not from metrics.
@@ -65,6 +71,7 @@ Needs: Argo CD (with ApplicationSets) on the hub, and GPU nodes that meet NVIDIA
    Check: `kubectl get gpuclusters` on the hub shows the cluster with a recent heartbeat.
 
 ## Rules for agents
+- Never create a `GPUApproval` or change the `RoleMapping` unless a human asks for that specific decision.
 - Ask a human before changing the `ApprovalPolicy`, especially `emergencyReclaim.force`.
 - Never edit a request's status by hand to skip approval.
 - Never print or commit kubeconfigs or tokens.

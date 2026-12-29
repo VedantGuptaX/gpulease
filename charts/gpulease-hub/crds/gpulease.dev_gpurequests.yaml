@@ -83,6 +83,10 @@ spec:
                 maxLength: 500
                 minLength: 3
                 type: string
+              requestedBy:
+                description: RequestedBy is filled in by the cluster from the login.
+                  Anything typed here is replaced.
+                type: string
               resource:
                 description: Resource is nvidia.com/gpu or a MIG slice such as nvidia.com/mig-1g.18gb.
                 pattern: ^nvidia\.com/(gpu|mig-[0-9]+g\.[0-9]+gb)$
@@ -106,6 +110,10 @@ spec:
                   description: RequiredApproval is one environment whose admin must
                     approve, and the rules that asked for it.
                   properties:
+                    approvedBy:
+                      description: ApprovedBy is empty until that environment has
+                        approved.
+                      type: string
                     environment:
                       type: string
                     rules:

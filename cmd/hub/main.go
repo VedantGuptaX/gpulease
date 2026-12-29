@@ -24,6 +24,7 @@ func main() {
 	})
 	must(err)
 	must((&controller.RequestReconciler{Client: mgr.GetClient(), Reader: mgr.GetAPIReader()}).SetupWithManager(mgr))
+	must((&controller.AccessReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr))
 	must(mgr.Start(ctrl.SetupSignalHandler()))
 }
 

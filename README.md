@@ -6,13 +6,14 @@ GPUs are expensive and there are never enough of them. GPULease treats every GPU
 you borrow: with an owner, a purpose, an approval and an expiry. Nothing sits reserved and idle.
 
 > **Status: early development.** Clusters can report their GPU capacity to a central hub.
-> You can file GPU requests and see who must approve them. Approving and leases are not available yet.
+> Requests can be filed, approved and rejected. Approved requests wait in `Queued`: leases are not granted yet.
 
 ## What works today
 - One hub that lists every registered GPU cluster.
 - An agent in each cluster that reports whole GPUs and MIG slices: model, memory, total, used and free, every 30 seconds.
 - GPU requests: filed per namespace, validated, and immutable once filed. The namespace label sets the environment.
 - Approval rules you can edit: each request records which environment admins must approve it, and expires if unanswered.
+- Roles and signing: environment admins file, approve and reject; members view. The cluster records who did it.
 - Argo CD ApplicationSets that install Kueue and the NVIDIA GPU Operator on registered clusters.
 
 ```console
@@ -65,6 +66,25 @@ kubectl edit approvalpolicy default
 
 The `emergencyReclaim` settings are accepted but not acted on until leases exist.
 
+## Roles and approving
+The `RoleMapping` named `default` links your login groups (or users) to roles:
+
+| Role | Can |
+|---|---|
+| Super admin | Edit the policy and mapping, label namespaces. Cluster administrators by default. |
+| Environment admin | File requests in their environment's namespaces; sign where their environment is listed |
+| Member | View requests in their environment's namespaces |
+
+```bash
+kubectl edit rolemapping default       # use your own group names
+kubectl apply -f examples/approval.yaml   # sign as an environment admin
+```
+
+Filing a request signs for your own environment. One person signs for one environment only, any rejection
+rejects the request, and decisions cannot be changed. The super admin cannot sign for others.
+
+Pending requests are not announced yet: approvers need to check `kubectl get gpurequests -A`.
+
 ## Install with plain YAML
 Replace every `REPLACE_` value in `install/`, then apply. No images are published yet, so build and push your own first
 (`docker build --build-arg CMD=hub .` and `--build-arg CMD=agent .`).
@@ -92,7 +112,7 @@ These manifests install GPULease only. Each GPU cluster also needs its GPU drive
 ```
 
 ## Requirements
-- A hub cluster running Argo CD with ApplicationSets
+- A hub cluster on Kubernetes 1.36 or newer, running Argo CD with ApplicationSets
 - One or more clusters with NVIDIA GPU nodes that meet the GPU Operator requirements
 - `kubectl` and Helm
 
@@ -107,7 +127,7 @@ what it needs to help you install and extend GPULease.
 - [x] GPU capacity discovery across clusters
 - [x] `GPURequest` and `GPULease` resources
 - [x] Configurable approval policies
-- [ ] Roles, approving and rejecting
+- [x] Roles, approving and rejecting
 - [ ] Placement, expiry and reclaim through Kueue
 - [ ] Monitoring dashboards and alerts
 - [ ] `gpulease` command-line tool

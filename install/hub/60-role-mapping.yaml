@@ -1,0 +1,21 @@
+---
+# Source: gpulease-hub/templates/default-rolemapping.yaml
+# Who is who. Replace the group names with the ones your login system sends.
+apiVersion: gpulease.dev/v1alpha1
+kind: RoleMapping
+metadata:
+  name: default
+  annotations: { helm.sh/resource-policy: keep }
+spec:
+  superAdmins:
+    groups: [system:masters, "kubeadm:cluster-admins"]   # cluster administrators
+  environments:
+    - name: dev
+      admins: { groups: ["gpulease:dev-admins"] }
+      members: { groups: ["gpulease:dev"] }
+    - name: test
+      admins: { groups: ["gpulease:test-admins"] }
+      members: { groups: ["gpulease:test"] }
+    - name: prod
+      admins: { groups: ["gpulease:prod-admins"] }
+      members: { groups: ["gpulease:prod"] }

@@ -136,6 +136,96 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.23.0
+  name: gpuapprovals.gpulease.dev
+spec:
+  group: gpulease.dev
+  names:
+    kind: GPUApproval
+    listKind: GPUApprovalList
+    plural: gpuapprovals
+    shortNames:
+    - gapproval
+    singular: gpuapproval
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.request
+      name: Request
+      type: string
+    - jsonPath: .spec.environment
+      name: Env
+      type: string
+    - jsonPath: .spec.decision
+      name: Decision
+      type: string
+    - jsonPath: .spec.approver
+      name: Approver
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: GPUApprovalSpec is one signature. It cannot change once filed.
+            properties:
+              approver:
+                description: Approver is filled in by the cluster from the login.
+                  Anything typed here is replaced.
+                type: string
+              decision:
+                description: Decision is an approver's answer.
+                enum:
+                - Approve
+                - Reject
+                type: string
+              environment:
+                description: Environment the approver signs for.
+                minLength: 1
+                type: string
+              reason:
+                maxLength: 500
+                type: string
+              request:
+                description: Request is the name of a GPURequest in the same namespace.
+                minLength: 1
+                type: string
+            required:
+            - decision
+            - environment
+            - request
+            type: object
+            x-kubernetes-validations:
+            - message: a decision cannot be changed
+              rule: self == oldSelf
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
   name: gpuclusters.gpulease.dev
 spec:
   group: gpulease.dev
@@ -411,6 +501,10 @@ spec:
                 maxLength: 500
                 minLength: 3
                 type: string
+              requestedBy:
+                description: RequestedBy is filled in by the cluster from the login.
+                  Anything typed here is replaced.
+                type: string
               resource:
                 description: Resource is nvidia.com/gpu or a MIG slice such as nvidia.com/mig-1g.18gb.
                 pattern: ^nvidia\.com/(gpu|mig-[0-9]+g\.[0-9]+gb)$
@@ -434,6 +528,10 @@ spec:
                   description: RequiredApproval is one environment whose admin must
                     approve, and the rules that asked for it.
                   properties:
+                    approvedBy:
+                      description: ApprovedBy is empty until that environment has
+                        approved.
+                      type: string
                     environment:
                       type: string
                     rules:
@@ -481,3 +579,105 @@ spec:
     storage: true
     subresources:
       status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: rolemappings.gpulease.dev
+spec:
+  group: gpulease.dev
+  names:
+    kind: RoleMapping
+    listKind: RoleMappingList
+    plural: rolemappings
+    singular: rolemapping
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: RoleMappingSpec links logins to roles.
+            properties:
+              environments:
+                items:
+                  description: EnvironmentRoles says who administers and who belongs
+                    to one environment.
+                  properties:
+                    admins:
+                      description: Admins file requests for this environment and approve
+                        where it is listed.
+                      properties:
+                        groups:
+                          items:
+                            type: string
+                          type: array
+                        users:
+                          items:
+                            type: string
+                          type: array
+                      type: object
+                    members:
+                      description: Members can only view.
+                      properties:
+                        groups:
+                          items:
+                            type: string
+                          type: array
+                        users:
+                          items:
+                            type: string
+                          type: array
+                      type: object
+                    name:
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              superAdmins:
+                description: SuperAdmins edit the policy and this mapping, and label
+                  namespaces.
+                properties:
+                  groups:
+                    items:
+                      type: string
+                    type: array
+                  users:
+                    items:
+                      type: string
+                    type: array
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: the mapping must be named default
+          rule: self.metadata.name == 'default'
+    served: true
+    storage: true

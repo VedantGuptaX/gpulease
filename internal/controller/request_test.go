@@ -107,3 +107,60 @@ func TestDecideAndExpire(t *testing.T) {
 		t.Errorf("after the deadline: %s", got.Status.Phase)
 	}
 }
+
+func TestSigning(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	start := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	deadline := metav1.NewTime(start.Add(time.Hour))
+	request := &v1alpha1.GPURequest{
+		ObjectMeta: metav1.ObjectMeta{Name: "r", Namespace: "team", UID: "new", CreationTimestamp: metav1.NewTime(start)},
+		Spec:       v1alpha1.GPURequestSpec{Resource: "nvidia.com/gpu", Count: 1, RequestedBy: "dana"},
+		Status: v1alpha1.GPURequestStatus{Phase: v1alpha1.RequestPending, Environment: "dev", ApproveBy: &deadline,
+			Approvals: []v1alpha1.RequiredApproval{{Environment: "dev"}, {Environment: "prod"}}},
+	}
+	sign := func(name string, at time.Time, owner types.UID) *v1alpha1.GPUApproval {
+		a := &v1alpha1.GPUApproval{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team", CreationTimestamp: metav1.NewTime(at)},
+			Spec:       v1alpha1.GPUApprovalSpec{Request: "r", Environment: "prod", Approver: "pat", Decision: v1alpha1.Approve},
+		}
+		if owner != "" {
+			a.OwnerReferences = []metav1.OwnerReference{{APIVersion: "gpulease.dev/v1alpha1", Kind: "GPURequest", Name: "r", UID: owner}}
+		}
+		return a
+	}
+	run := func(objects ...*v1alpha1.GPUApproval) v1alpha1.GPURequest {
+		q := request.DeepCopy()
+		b := fake.NewClientBuilder().WithScheme(scheme).WithObjects(q).WithStatusSubresource(q)
+		for _, a := range objects {
+			b = b.WithObjects(a.DeepCopy())
+		}
+		cl := b.Build()
+		key := types.NamespacedName{Namespace: "team", Name: "r"}
+		r := &RequestReconciler{Client: cl, Now: func() time.Time { return start.Add(time.Minute) }}
+		if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key}); err != nil {
+			t.Fatal(err)
+		}
+		var got v1alpha1.GPURequest
+		if err := cl.Get(context.Background(), key, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	for _, c := range []struct {
+		name string
+		sigs []*v1alpha1.GPUApproval
+		want v1alpha1.RequestPhase
+	}{
+		{"no signature yet", nil, v1alpha1.RequestPending},
+		{"signed", []*v1alpha1.GPUApproval{sign("a", start.Add(time.Second), "")}, v1alpha1.RequestQueued},
+		{"left from an older request", []*v1alpha1.GPUApproval{sign("a", start.Add(time.Second), "old")}, v1alpha1.RequestPending},
+		{"filed before the request", []*v1alpha1.GPUApproval{sign("a", start.Add(-time.Hour), "")}, v1alpha1.RequestPending},
+		{"signed after the deadline", []*v1alpha1.GPUApproval{sign("a", start.Add(2*time.Hour), "")}, v1alpha1.RequestPending},
+	} {
+		if got := run(c.sigs...); got.Status.Phase != c.want {
+			t.Errorf("%s: got %s, want %s", c.name, got.Status.Phase, c.want)
+		}
+	}
+}

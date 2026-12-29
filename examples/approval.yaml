@@ -1,0 +1,10 @@
+# Sign for examples/request-whole-gpu.yaml as a prod admin. The cluster fills in your name.
+#   kubectl apply -f examples/approval.yaml
+apiVersion: gpulease.dev/v1alpha1
+kind: GPUApproval
+metadata: { name: training-prod, namespace: team-dev }
+spec:
+  request: training
+  environment: prod
+  decision: Approve     # or Reject
+  reason: capacity is free this week

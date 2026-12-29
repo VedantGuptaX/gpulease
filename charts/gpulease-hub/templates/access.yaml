@@ -1,0 +1,144 @@
+# Roles the hub binds to people according to the RoleMapping.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: gpulease-super-admin }
+rules:
+  - { apiGroups: [gpulease.dev], resources: [approvalpolicies, rolemappings], verbs: [get, list, watch, create, update, patch] }
+  - { apiGroups: [""], resources: [namespaces], verbs: [get, list, watch, create, update, patch] }
+  - { apiGroups: [gpulease.dev], resources: [gpurequests, gpuapprovals, gpuleases, gpuclusters], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: gpulease-approver }
+rules:
+  - { apiGroups: [gpulease.dev], resources: [gpurequests, gpuclusters], verbs: [get, list, watch] }
+  - { apiGroups: [gpulease.dev], resources: [gpuapprovals], verbs: [get, list, watch, create] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: gpulease-env-admin }
+rules:
+  - { apiGroups: [gpulease.dev], resources: [gpurequests], verbs: [get, list, watch, create, delete] }
+  - { apiGroups: [gpulease.dev], resources: [gpuapprovals, gpuleases], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: gpulease-viewer }
+rules:
+  - { apiGroups: [gpulease.dev], resources: [gpurequests, gpuapprovals, gpuleases], verbs: [get, list, watch] }
+---
+# The cluster writes the login name; whatever the user typed is replaced.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata: { name: gpulease-stamp-requester }
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  matchConstraints:
+    resourceRules: [{ apiGroups: [gpulease.dev], apiVersions: ["*"], operations: [CREATE], resources: [gpurequests] }]
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch: { expression: '[JSONPatch{op: "add", path: "/spec/requestedBy", value: request.userInfo.username}]' }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata: { name: gpulease-stamp-requester }
+spec: { policyName: gpulease-stamp-requester }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata: { name: gpulease-stamp-approver }
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  matchConstraints:
+    resourceRules: [{ apiGroups: [gpulease.dev], apiVersions: ["*"], operations: [CREATE], resources: [gpuapprovals] }]
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch: { expression: '[JSONPatch{op: "add", path: "/spec/approver", value: request.userInfo.username}]' }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata: { name: gpulease-stamp-approver }
+spec: { policyName: gpulease-stamp-approver }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: gpulease-approve-own-environment }
+spec:
+  failurePolicy: Fail
+  paramKind: { apiVersion: gpulease.dev/v1alpha1, kind: RoleMapping }
+  matchConstraints:
+    resourceRules: [{ apiGroups: [gpulease.dev], apiVersions: ["*"], operations: [CREATE], resources: [gpuapprovals] }]
+  variables:
+    - { name: me, expression: "request.userInfo.username" }
+    - { name: groups, expression: "has(request.userInfo.groups) ? request.userInfo.groups : []" }
+    - { name: envs, expression: "has(params.spec.environments) ? params.spec.environments : []" }
+  validations:
+    - expression: >-
+        variables.envs.exists(e, e.name == object.spec.environment && has(e.admins) &&
+        ((has(e.admins.users) && variables.me in e.admins.users) ||
+        (has(e.admins.groups) && variables.groups.exists(g, g in e.admins.groups))))
+      messageExpression: "'you are not an admin of environment ' + object.spec.environment"
+    - expression: "has(object.spec.approver) && object.spec.approver == variables.me"
+      message: the approver must be you
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: gpulease-request-own-environment }
+spec:
+  failurePolicy: Fail
+  paramKind: { apiVersion: gpulease.dev/v1alpha1, kind: RoleMapping }
+  matchConstraints:
+    resourceRules: [{ apiGroups: [gpulease.dev], apiVersions: ["*"], operations: [CREATE], resources: [gpurequests] }]
+  variables:
+    - { name: me, expression: "request.userInfo.username" }
+    - { name: groups, expression: "has(request.userInfo.groups) ? request.userInfo.groups : []" }
+    - { name: envs, expression: "has(params.spec.environments) ? params.spec.environments : []" }
+    - name: env
+      expression: >-
+        has(namespaceObject.metadata.labels) && 'gpulease.dev/environment' in namespaceObject.metadata.labels
+        ? namespaceObject.metadata.labels['gpulease.dev/environment'] : ''
+  validations:
+    - expression: >-
+        variables.env == '' || variables.envs.exists(e, e.name == variables.env && has(e.admins) &&
+        ((has(e.admins.users) && variables.me in e.admins.users) ||
+        (has(e.admins.groups) && variables.groups.exists(g, g in e.admins.groups))))
+      messageExpression: "'only an admin of environment ' + variables.env + ' can file requests here'"
+    - expression: "has(object.spec.requestedBy) && object.spec.requestedBy == variables.me"
+      message: requestedBy must be you
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: gpulease-environment-label }
+spec:
+  failurePolicy: Fail
+  paramKind: { apiVersion: gpulease.dev/v1alpha1, kind: RoleMapping }
+  matchConstraints:
+    resourceRules: [{ apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [namespaces] }]
+  matchConditions:
+    - name: environment-label-changes
+      expression: >-
+        (has(object.metadata.labels) && 'gpulease.dev/environment' in object.metadata.labels
+        ? object.metadata.labels['gpulease.dev/environment'] : '') !=
+        (oldObject != null && has(oldObject.metadata.labels) && 'gpulease.dev/environment' in oldObject.metadata.labels
+        ? oldObject.metadata.labels['gpulease.dev/environment'] : '')
+  variables:
+    - { name: me, expression: "request.userInfo.username" }
+    - { name: groups, expression: "has(request.userInfo.groups) ? request.userInfo.groups : []" }
+  validations:
+    - expression: >-
+        has(params.spec.superAdmins) &&
+        ((has(params.spec.superAdmins.users) && variables.me in params.spec.superAdmins.users) ||
+        (has(params.spec.superAdmins.groups) && variables.groups.exists(g, g in params.spec.superAdmins.groups)))
+      message: only a GPULease super admin can set the environment label
+{{- range $name := list "gpulease-approve-own-environment" "gpulease-request-own-environment" "gpulease-environment-label" }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: {{ $name }} }
+spec:
+  policyName: {{ $name }}
+  validationActions: [Deny]
+  paramRef: { name: default, parameterNotFoundAction: Deny }
+{{- end }}

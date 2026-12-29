@@ -37,6 +37,9 @@ type GPURequestSpec struct {
 	// Cluster restricts placement to one cluster. Empty means any.
 	// +optional
 	Cluster string `json:"cluster,omitempty"`
+	// RequestedBy is filled in by the cluster from the login. Anything typed here is replaced.
+	// +optional
+	RequestedBy string `json:"requestedBy,omitempty"`
 }
 
 // GPURequestStatus is written only by the hub.
@@ -59,6 +62,9 @@ type GPURequestStatus struct {
 type RequiredApproval struct {
 	Environment string   `json:"environment"`
 	Rules       []string `json:"rules"`
+	// ApprovedBy is empty until that environment has approved.
+	// +optional
+	ApprovedBy string `json:"approvedBy,omitempty"`
 }
 
 // +kubebuilder:object:root=true
