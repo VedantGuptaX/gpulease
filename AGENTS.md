@@ -8,6 +8,7 @@ which environment admins approve or reject. Approved requests wait in `Queued`; 
 Not built yet: notifications, emergency reclaim (its rule exists in code, nothing calls it), granting leases (the `GPULease` type exists, nothing creates it), placement,
 monitoring, the `gpulease` CLI.
 Do not describe or call anything from the second list as if it existed.
+Roadmap, next module and open decisions: `CLAUDE.md`.
 
 ## Architecture
 - **Hub cluster:** holds one `GPUCluster` object per GPU cluster. Argo CD on the hub installs components on GPU clusters.
