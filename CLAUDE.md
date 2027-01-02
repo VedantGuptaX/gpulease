@@ -31,6 +31,10 @@ architecture, layout, build and install. Update both in the same change as the c
 | 5. Operations | Idle stop, failures, load test | Not started |
 | 6. Release and models | Published images, CI, signed images, docs, vLLM | Not started |
 
+Last finished: 2d. Module 2 is complete once 2e is done. **Start by giving the owner a plan for 2e** (below).
+Upgrading from a build without 2d: create the per-cluster agent login (`install/hub/30-agent-access.yaml`), point
+each cluster's `hub-kubeconfig` at it, and apply the CRDs.
+
 ## Workflow of a request
 Built today:
 
@@ -42,7 +46,6 @@ Built today:
       -> admission: must be an admin of that environment; name is stamped
       -> filing counts for the own environment; one person signs once
       -> all signed: Queued | any rejection: Rejected | too late: Expired
-
       -> hub picks a cluster with free capacity and creates GPULease    status Active
       -> that cluster's agent sets ResourceQuota and Kueue queue        lease ready
       -> the team submits jobs there
@@ -122,4 +125,8 @@ assuming anything was checked on a cluster.
 - Re-applying `install/hub/` overwrites an edited `ApprovalPolicy` and `RoleMapping`; Helm keeps them.
 - Without a `RoleMapping` named `default`, admission refuses requests and approvals.
 - Kueue's webhook refuses new Deployments until it is ready; retry. The Argo CD app keeps `releaseName: kueue`.
-- In test YAML, quote names such as `yes` and `no`.
+- In test YAML, quote names such as `yes`, `no` and `off`.
+- `kubectl patch --subresource=status` reads first. Agents cannot get a lease's status, only update it, so test agent
+  permissions with a plain update (`kubectl replace --raw`).
+- On the owner's machine, `kind` clusters crash-loop after a reboot until the inotify limits are raised again
+  (`fs.inotify.max_user_instances=512`, `max_user_watches=524288`).
