@@ -25,13 +25,14 @@ architecture, layout, build and install. Update both in the same change as the c
 | 2b. Approval rules | `ApprovalPolicy`, who must approve, expiry of unanswered requests | Done |
 | 2c. Roles and signing | `RoleMapping`, `GPUApproval`, admission policies, `Queued` / `Rejected` | Done |
 | 2d. Placement | `GPULease`, quota and Kueue queue on the GPU cluster | Done |
-| **2e. Expiry and reclaim** | Capacity returns to the pool | **Next** |
+| 2e part 1. Expiry | Warning, expiry, release, extension, stopping work, maximum durations | Done |
+| **2e part 2. Reclaim** | Take capacity back early | **Next** |
 | 3. Monitoring | Prometheus, Grafana, DCGM exporter, alerts | Not started |
 | 4. CLI and login | `gpulease` command, Dex/OIDC | Not started |
 | 5. Operations | Idle stop, failures, load test | Not started |
 | 6. Release and models | Published images, CI, signed images, docs, vLLM | Not started |
 
-Last finished: 2d. Module 2 is complete once 2e is done. **Start by giving the owner a plan for 2e** (below).
+Last finished: 2e part 1. Part 2 completes module 2.
 Upgrading from a build without 2d: create the per-cluster agent login (`install/hub/30-agent-access.yaml`), point
 each cluster's `hub-kubeconfig` at it, and apply the CRDs.
 
@@ -50,9 +51,11 @@ Built today:
       -> that cluster's agent sets ResourceQuota and Kueue queue        lease ready
       -> the team submits jobs there
 
-Designed but not built (2e):
+      -> warning, then expiry or release: work stops, capacity returns   Expiring / Expired
 
-      -> expiry, release or reclaim -> capacity returns                 Released / Expired / Reclaimed
+Designed but not built (2e part 2):
+
+      -> reclaim -> capacity returns early                              Reclaimed
 
 ## Tools and their jobs
 | Tool | Job | State |
@@ -82,13 +85,13 @@ Agreed, not built yet (2e and later):
 - Only the super admin changes how a GPU is sliced, and only when it is empty.
 - Dev work gets a 4 hour limit and stops after 30 idle minutes.
 
-## Next: 2e (expiry and reclaim)
-Not planned in detail or approved. The plan must cover:
-- Expire a lease at `expiresAt`, release, and extension requests.
-- **Stop running jobs** when a lease ends; today only the quota drops.
-- Reclaim: the decision logic exists (`approval.Reclaim`, unit tested); nothing calls it.
-- Add the "held by another environment" approval.
-- Starvation: a large queued request can be passed by smaller ones.
+## Next: 2e part 2 (reclaim)
+Plan agreed, not built. Flow: the requester applies a `GPUReclaim` for their `Queued` request; the hub picks leases
+(dev first, then test); each holder's admin approves or refuses; 15 minutes' notice; work stops; the request is granted.
+- Forced reclaim: super admin only, only with the toggle on, never a protected environment. Logic exists
+  (`approval.Reclaim`, unit tested); nothing calls it.
+- Also in part 2: a request that has waited an hour can no longer be passed by newer ones.
+- Also add the "held by another environment" approval through this flow.
 
 ## After 2e
 - **3:** central metrics and dashboards: allocation, memory, utilisation, errors, queue and approval wait, idle leases.
@@ -105,7 +108,10 @@ Not planned in detail or approved. The plan must cover:
 - GPUs used by init or sidecar containers are not counted; cordoned or unhealthy nodes may show as free.
 - `kubectl get gpuclusters` columns show the first pool only.
 - Only managed namespaces are limited; a lease does not stop other namespaces from using a free GPU.
-- For up to about 10s after a lease is removed, the old quota is still in place while the hub may grant the GPU again.
+- For up to about 10s after a lease ends, the old quota is still in place while the hub may grant the GPU again.
+- A team with several leases of one size has its newest work stopped first; work is not tied to a particular lease.
+- An overdue protected lease holds its GPUs until someone deletes the request.
+- The agent may delete any pod on its cluster (its role allows it); it only does so in managed namespaces.
 - Any agent can read all leases.
 - The `gpulease.dev` domain has not been registered by the owner.
 
@@ -123,6 +129,7 @@ assuming anything was checked on a cluster.
 - The hub needs Kubernetes 1.36+. Offline `helm template` needs `--kube-version` (see the `Makefile`).
 - Helm does not upgrade CRDs: apply `charts/gpulease-hub/crds/` on upgrade.
 - Re-applying `install/hub/` overwrites an edited `ApprovalPolicy` and `RoleMapping`; Helm keeps them.
+- An existing `ApprovalPolicy` gets no `maxDurations` on upgrade; add them by hand.
 - Without a `RoleMapping` named `default`, admission refuses requests and approvals.
 - Kueue's webhook refuses new Deployments until it is ready; retry. The Argo CD app keeps `releaseName: kueue`.
 - In test YAML, quote names such as `yes`, `no` and `off`.

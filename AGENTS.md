@@ -6,7 +6,7 @@ Lets teams request, approve and run GPU work across several Kubernetes clusters 
 Early development. What exists today: clusters report GPU capacity to the hub; users can file `GPURequest`s,
 which environment admins approve or reject; unanswered ones expire. Approved requests are granted as `GPULease`s
 on a cluster with room, and that cluster's agent sets the namespace's GPU quota and Kueue queue.
-Not built yet: notifications, emergency reclaim (its rule exists in code, nothing calls it), lease expiry, release and reclaim,
+Not built yet: notifications, emergency reclaim (its rule exists in code, nothing calls it), early reclaim,
 monitoring, the `gpulease` CLI.
 Do not describe or call anything from the second list as if it existed.
 Roadmap, next module and open decisions: `CLAUDE.md`.
@@ -33,6 +33,12 @@ Roadmap, next module and open decisions: `CLAUDE.md`.
 - `GPULease` (namespaced): a grant for a request, named after it and owned by it; only `expiresAt` may change.
   Only the hub creates leases (`internal/controller/placement.go`, rules in `internal/placement`), one pass at a time,
   oldest request first. A cluster silent for 90s gets nothing new. The agent sets `status.ready`.
+- **Lifetime** (`internal/controller/lifetime.go`): the hub moves a lease to `Expiring`, then `Expired`. A protected
+  environment's lease is never expired; it stays `Expiring`, marked overdue. A request with `spec.extends` is an
+  extension: same approvals, applied once, refused if someone is waiting (phase `Extended` or `Rejected`).
+- **Stopping work** (`internal/allowance/reclaim.go`): when usage exceeds the leases, the agent pauses the Job's Kueue
+  workload or deletes the pod, newest first, never a pod older than the namespace's `gpulease.dev/managed-since`.
+  If the hub is unreachable, nothing is stopped.
 - **On a GPU cluster** (`internal/allowance`): for each leased namespace the agent keeps a `ResourceQuota` (the hard
   limit), a `ClusterQueue` and a `LocalQueue` named `default`. It never adopts an existing namespace unless it is
   labelled `gpulease.dev/managed=true`. If the hub is unreachable, limits stay as they are.
@@ -83,6 +89,7 @@ Needs: Argo CD (with ApplicationSets) on the hub, and GPU nodes that meet NVIDIA
    Check: `kubectl get gpuclusters` on the hub shows the cluster with a recent heartbeat.
 
 ## Rules for agents
+- Never delete a request or shorten a lease unless a human asks: it stops running work.
 - Never create a `GPUApproval` or change the `RoleMapping` unless a human asks for that specific decision.
 - Ask a human before changing the `ApprovalPolicy`, especially `emergencyReclaim.force`.
 - Never edit a request's status by hand to skip approval.

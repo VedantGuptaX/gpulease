@@ -6,7 +6,7 @@ GPUs are expensive and there are never enough of them. GPULease treats every GPU
 you borrow: with an owner, a purpose, an approval and an expiry. Nothing sits reserved and idle.
 
 > **Status: early development.** Clusters can report their GPU capacity to a central hub.
-> Approved requests are placed on a cluster and granted as leases. Leases do not expire on their own yet.
+> Approved requests are granted as leases that expire. Taking capacity back early is not available yet.
 
 ## What works today
 - One hub that lists every registered GPU cluster.
@@ -96,8 +96,19 @@ leased GPUs, and Kueue holds further jobs until there is room. Teams need their 
 
 - A namespace that already exists on the GPU cluster is left alone until it is labelled `gpulease.dev/managed=true`.
 - Only managed namespaces are limited. Other namespaces can still use GPUs; their usage is counted.
-- Deleting a request removes its allowance. Jobs already running are not stopped.
+- Deleting a request releases its lease and stops its work.
 - Approved requests that do not fit stay `Queued`. Older ones are tried first, but a smaller one may pass a larger one.
+
+## When a lease ends
+- The lease shows `Expiring` from 15 minutes before its end (`expiryWarning` in the policy).
+- At the end, jobs are paused through Kueue and other GPU pods are deleted, newest first, until usage fits what the
+  namespace still holds. Paused jobs resume if the team gets GPUs again.
+- Work in a protected environment (`prod` by default) is not stopped: the lease stays, marked overdue, until its
+  request is deleted.
+- To ask for more time, apply a request with `extends:` (`examples/extension.yaml`). It needs the same approvals and
+  is refused if someone is waiting for those GPUs.
+- `maxDurations` in the policy limits how long one request or extension may ask for (4 hours for `dev`).
+- Pods that were already running when a namespace was handed to GPULease are never stopped.
 
 ## Install with plain YAML
 Replace every `REPLACE_` value in `install/`, then apply. No images are published yet, so build and push your own first
@@ -143,7 +154,8 @@ what it needs to help you install and extend GPULease.
 - [x] Configurable approval policies
 - [x] Roles, approving and rejecting
 - [x] Placement, with quotas and Kueue queues on each cluster
-- [ ] Lease expiry and reclaim
+- [x] Lease expiry, release and extension
+- [ ] Reclaim
 - [ ] Monitoring dashboards and alerts
 - [ ] `gpulease` command-line tool
 - [ ] Published images and charts

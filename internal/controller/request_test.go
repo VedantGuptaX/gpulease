@@ -216,3 +216,95 @@ func TestPlacement(t *testing.T) {
 		t.Fatalf("freed GPU must go to the next: %s %s", phase("z-first"), phase("a-second"))
 	}
 }
+
+func TestLifetime(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	start := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	now := start
+	cluster := &v1alpha1.GPUCluster{ObjectMeta: metav1.ObjectMeta{Name: "a"}, Status: v1alpha1.GPUClusterStatus{
+		Pools: []v1alpha1.GPUPool{{Resource: "nvidia.com/gpu", Total: 2}}}}
+	policy := &v1alpha1.ApprovalPolicy{ObjectMeta: metav1.ObjectMeta{Name: "default"},
+		Spec: v1alpha1.ApprovalPolicySpec{ExpiryWarning: metav1.Duration{Duration: 10 * time.Minute}}}
+	queued := func(name, env, extends string) *v1alpha1.GPURequest {
+		return &v1alpha1.GPURequest{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team", UID: types.UID(name), CreationTimestamp: metav1.NewTime(start)},
+			Spec: v1alpha1.GPURequestSpec{Resource: "nvidia.com/gpu", Count: 1, Extends: extends,
+				Duration: metav1.Duration{Duration: time.Hour}},
+			Status: v1alpha1.GPURequestStatus{Phase: v1alpha1.RequestQueued, Environment: env},
+		}
+	}
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cluster, policy, queued("dev", "dev", ""), queued("prod", "prod", "")).
+		WithStatusSubresource(&v1alpha1.GPURequest{}, &v1alpha1.GPULease{}).Build()
+	r := &PlacementReconciler{Client: cl, Now: func() time.Time { return now }}
+	run := func(at time.Duration) {
+		now = start.Add(at)
+		var c v1alpha1.GPUCluster
+		_ = cl.Get(context.Background(), types.NamespacedName{Name: "a"}, &c)
+		c.Status.LastHeartbeat = metav1.NewTime(now)
+		if err := cl.Update(context.Background(), &c); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if _, err := r.Reconcile(context.Background(), ctrl.Request{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	want := func(name string, phase v1alpha1.RequestPhase) {
+		t.Helper()
+		var got v1alpha1.GPURequest
+		if err := cl.Get(context.Background(), types.NamespacedName{Namespace: "team", Name: name}, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Status.Phase != phase {
+			t.Fatalf("%s: got %s (%s), want %s", name, got.Status.Phase, got.Status.Message, phase)
+		}
+	}
+	lease := func(name string) v1alpha1.GPULease {
+		var got v1alpha1.GPULease
+		if err := cl.Get(context.Background(), types.NamespacedName{Namespace: "team", Name: name}, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	file := func(q *v1alpha1.GPURequest) {
+		status := q.Status
+		if err := cl.Create(context.Background(), q); err != nil {
+			t.Fatal(err)
+		}
+		q.Status = status
+		if err := cl.Status().Update(context.Background(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	run(0)
+	want("dev", v1alpha1.RequestActive)
+	run(55 * time.Minute)
+	if lease("dev").Status.Phase != v1alpha1.LeaseExpiring {
+		t.Fatalf("want a warning, got %s", lease("dev").Status.Phase)
+	}
+	file(queued("more", "dev", "dev"))
+	run(56 * time.Minute)
+	want("more", v1alpha1.RequestExtended)
+	if got := lease("dev"); got.Status.Phase != v1alpha1.LeaseActive || !got.Spec.ExpiresAt.Time.Equal(start.Add(2*time.Hour)) {
+		t.Fatalf("extended once by an hour: %s %s", got.Status.Phase, got.Spec.ExpiresAt)
+	}
+
+	waiting := queued("waiting", "test", "")
+	waiting.Spec.Count = 2
+	file(waiting)
+	file(queued("late", "dev", "dev"))
+	run(57 * time.Minute)
+	want("late", v1alpha1.RequestRejected)
+
+	run(3 * time.Hour)
+	want("dev", v1alpha1.RequestExpired)
+	want("prod", v1alpha1.RequestActive)
+	if lease("dev").Status.Phase != v1alpha1.LeaseExpired || lease("prod").Status.Phase != v1alpha1.LeaseExpiring {
+		t.Fatalf("got %s and %s: prod must be left overdue", lease("dev").Status.Phase, lease("prod").Status.Phase)
+	}
+	want("waiting", v1alpha1.RequestQueued) // prod still holds one of the two GPUs
+}

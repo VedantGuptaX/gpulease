@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -81,8 +82,8 @@ func applyNamespace(ctx context.Context, local client.Client, ns string, leased 
 	err := local.Get(ctx, client.ObjectKey{Name: ns}, &existing)
 	switch {
 	case apierrors.IsNotFound(err):
-		err = local.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns, Labels: map[string]string{v1alpha1.ManagedLabel: "true"}}})
-		if err != nil {
+		existing = corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns, Labels: map[string]string{v1alpha1.ManagedLabel: "true"}}}
+		if err := local.Create(ctx, &existing); err != nil {
 			return err
 		}
 	case err != nil:
@@ -90,6 +91,18 @@ func applyNamespace(ctx context.Context, local client.Client, ns string, leased 
 	case existing.Labels[v1alpha1.ManagedLabel] != "true":
 		// never take over a namespace somebody else is using
 		return errors.New("namespace " + ns + " already exists on this cluster; label it " + v1alpha1.ManagedLabel + "=true to let GPULease limit it")
+	}
+
+	since, err := time.Parse(time.RFC3339, existing.Annotations[sinceAnnotation])
+	if err != nil {
+		since = time.Now().UTC().Truncate(time.Second)
+		if existing.Annotations == nil {
+			existing.Annotations = map[string]string{}
+		}
+		existing.Annotations[sinceAnnotation] = since.Format(time.RFC3339)
+		if err := local.Update(ctx, &existing); err != nil {
+			return err
+		}
 	}
 
 	resources := slices.Clone(gpus)
@@ -129,7 +142,10 @@ func applyNamespace(ctx context.Context, local client.Client, ns string, leased 
 	}); err != nil {
 		return err
 	}
-	return apply(ctx, local, "LocalQueue", ns, queueName, map[string]any{"clusterQueue": queue})
+	if err := apply(ctx, local, "LocalQueue", ns, queueName, map[string]any{"clusterQueue": queue}); err != nil {
+		return err
+	}
+	return enforce(ctx, local, ns, leased, since)
 }
 
 // apply creates a Kueue object, or updates it when a field we set differs.

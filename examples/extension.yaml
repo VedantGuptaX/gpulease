@@ -1,0 +1,11 @@
+# Make the lease of an active request last longer. It needs the same approvals again,
+# and is refused if somebody is waiting for the same GPUs. Resource and count must match.
+apiVersion: gpulease.dev/v1alpha1
+kind: GPURequest
+metadata: { name: training-more-time, namespace: team-dev }
+spec:
+  extends: training
+  resource: nvidia.com/gpu
+  count: 1
+  duration: 2h
+  purpose: the run needs two more hours

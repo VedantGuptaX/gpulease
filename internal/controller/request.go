@@ -3,6 +3,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -89,8 +90,25 @@ func (r *RequestReconciler) decide(ctx context.Context, request *v1alpha1.GPUReq
 		return ctrl.Result{}, err
 	}
 
+	for _, limit := range policy.Spec.MaxDurations {
+		if limit.Environment == request.Status.Environment && request.Spec.Duration.Duration > limit.Duration.Duration {
+			return r.reject(ctx, request, fmt.Sprintf("%s requests can ask for at most %s at a time", limit.Environment, limit.Duration.Duration))
+		}
+	}
+
 	whole := request.Spec.Resource == approval.WholeResource
-	if !whole {
+	if request.Spec.Extends != "" { // an extension needs what the original needed
+		var original v1alpha1.GPURequest
+		err := r.reader().Get(ctx, client.ObjectKey{Namespace: request.Namespace, Name: request.Spec.Extends}, &original)
+		if client.IgnoreNotFound(err) != nil {
+			return ctrl.Result{}, err
+		}
+		if err != nil || original.Status.Phase != v1alpha1.RequestActive || original.Spec.Extends != "" ||
+			original.Spec.Resource != request.Spec.Resource || original.Spec.Count != request.Spec.Count {
+			return r.reject(ctx, request, "extends must name an active request with the same resource and count")
+		}
+		whole = original.Status.CountedAsWholeGPU
+	} else if !whole {
 		var clusters v1alpha1.GPUClusterList
 		if err := r.List(ctx, &clusters); err != nil {
 			return ctrl.Result{}, err
@@ -125,6 +143,11 @@ func (r *RequestReconciler) decide(ctx context.Context, request *v1alpha1.GPUReq
 		return ctrl.Result{}, err
 	}
 	return r.collect(ctx, request)
+}
+
+func (r *RequestReconciler) reject(ctx context.Context, request *v1alpha1.GPURequest, why string) (ctrl.Result, error) {
+	request.Status.Phase, request.Status.Message = v1alpha1.RequestRejected, why
+	return ctrl.Result{}, r.Status().Update(ctx, request)
 }
 
 func (r *RequestReconciler) wait(ctx context.Context, request *v1alpha1.GPURequest, why string) (ctrl.Result, error) {
@@ -231,7 +254,7 @@ func (r *RequestReconciler) earlierSliceMiB(ctx context.Context, request *v1alph
 	open := []v1alpha1.RequestPhase{"", v1alpha1.RequestPending, v1alpha1.RequestQueued, v1alpha1.RequestActive}
 	var total int64
 	for _, o := range others.Items {
-		if o.Name == request.Name || o.Spec.Resource == approval.WholeResource || o.Status.CountedAsWholeGPU || !slices.Contains(open, o.Status.Phase) {
+		if o.Name == request.Name || o.Spec.Resource == approval.WholeResource || o.Status.CountedAsWholeGPU || o.Spec.Extends != "" || !slices.Contains(open, o.Status.Phase) {
 			continue
 		}
 		// count requests already decided, and undecided ones filed before this one

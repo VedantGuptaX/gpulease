@@ -9,6 +9,9 @@ metadata:
 spec:
   approvalTimeout: 24h
   wholeGPUThresholdPercent: 85   # share of a card's memory from which slices count as a whole GPU
+  expiryWarning: 15m
+  maxDurations:                  # longest one request or extension may ask for
+    - { environment: dev, duration: 4h }
   rules:
     - name: own-environment
       approvers: [own]

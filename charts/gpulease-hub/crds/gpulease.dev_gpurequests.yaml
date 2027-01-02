@@ -79,6 +79,11 @@ spec:
                 x-kubernetes-validations:
                 - message: duration must be positive
                   rule: duration(self) > duration('0s')
+              extends:
+                description: |-
+                  Extends names an active request in this namespace whose lease should last Duration longer.
+                  Resource and count must match it.
+                type: string
               purpose:
                 maxLength: 500
                 minLength: 3
@@ -145,6 +150,7 @@ spec:
                 - Pending
                 - Queued
                 - Active
+                - Extended
                 - Released
                 - Expired
                 - Reclaimed

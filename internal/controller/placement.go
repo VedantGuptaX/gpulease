@@ -42,11 +42,21 @@ func (r *PlacementReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ct
 			return ctrl.Result{}, err
 		}
 	}
+	var policy v1alpha1.ApprovalPolicy
+	if err := r.Get(ctx, client.ObjectKey{Name: v1alpha1.DefaultPolicyName}, &policy); client.IgnoreNotFound(err) != nil {
+		return ctrl.Result{}, err
+	}
+	next, err := r.age(ctx, requests.Items, leases.Items, policy.Spec, now)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	held := map[types.NamespacedName]v1alpha1.GPULease{}
 	var taken []v1alpha1.GPULeaseSpec
 	for _, l := range leases.Items {
 		held[types.NamespacedName{Namespace: l.Namespace, Name: l.Name}] = l
-		taken = append(taken, l.Spec)
+		if !ended(l) {
+			taken = append(taken, l.Spec)
+		}
 	}
 	slices.SortFunc(requests.Items, func(a, b v1alpha1.GPURequest) int { // oldest first
 		if filedBefore(a, b) {
@@ -64,7 +74,7 @@ func (r *PlacementReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ct
 		switch {
 		case request.Status.Phase == v1alpha1.RequestActive && !exists:
 			request.Status.Phase, request.Status.Message = v1alpha1.RequestReleased, "the lease was removed"
-		case request.Status.Phase != v1alpha1.RequestQueued:
+		case request.Status.Phase != v1alpha1.RequestQueued || request.Spec.Extends != "":
 			continue
 		case !exists:
 			cluster, err := placement.Choose(clusters.Items, taken, request.Spec, now)
@@ -102,7 +112,11 @@ func (r *PlacementReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ct
 			return ctrl.Result{}, err // a request deleted meanwhile is skipped
 		}
 	}
-	return ctrl.Result{}, nil
+	// after placement, so that only requests still waiting count against an extension
+	if err := r.extend(ctx, requests.Items, held, now); err != nil {
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{RequeueAfter: next}, nil
 }
 
 // SetupWithManager re-runs placement whenever a request, lease or cluster report changes.

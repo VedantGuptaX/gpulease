@@ -64,10 +64,24 @@ type ApprovalPolicySpec struct {
 	// +kubebuilder:validation:Maximum=100
 	// +kubebuilder:default=85
 	WholeGPUThresholdPercent int32 `json:"wholeGPUThresholdPercent,omitempty"`
+	// ExpiryWarning is how long before its end a lease shows Expiring.
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:default="15m"
+	ExpiryWarning metav1.Duration `json:"expiryWarning,omitempty"`
+	// MaxDurations limits how long one request or extension may ask for, per environment.
+	// +optional
+	MaxDurations []MaxDuration `json:"maxDurations,omitempty"`
 	// All matching rules add up.
 	Rules []ApprovalRule `json:"rules"`
 	// +kubebuilder:default={}
 	EmergencyReclaim EmergencyReclaim `json:"emergencyReclaim,omitempty"`
+}
+
+// MaxDuration is the longest an environment may ask for in one go.
+type MaxDuration struct {
+	Environment string `json:"environment"`
+	// +kubebuilder:validation:Type=string
+	Duration metav1.Duration `json:"duration"`
 }
 
 // +kubebuilder:object:root=true

@@ -74,6 +74,27 @@ spec:
                       is taken.
                     type: string
                 type: object
+              expiryWarning:
+                default: 15m
+                description: ExpiryWarning is how long before its end a lease shows
+                  Expiring.
+                type: string
+              maxDurations:
+                description: MaxDurations limits how long one request or extension
+                  may ask for, per environment.
+                items:
+                  description: MaxDuration is the longest an environment may ask for
+                    in one go.
+                  properties:
+                    duration:
+                      type: string
+                    environment:
+                      type: string
+                  required:
+                  - duration
+                  - environment
+                  type: object
+                type: array
               rules:
                 description: All matching rules add up.
                 items:

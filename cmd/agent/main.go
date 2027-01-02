@@ -77,7 +77,8 @@ func grant(ctx context.Context, local, hub client.Client, name string, gpus []st
 	}
 	var mine []v1alpha1.GPULease
 	for _, l := range all.Items {
-		if l.Spec.Cluster == name && l.DeletionTimestamp == nil {
+		ended := l.Status.Phase == v1alpha1.LeaseExpired || l.Status.Phase == v1alpha1.LeaseReleased || l.Status.Phase == v1alpha1.LeaseReclaimed
+		if l.Spec.Cluster == name && l.DeletionTimestamp == nil && !ended {
 			mine = append(mine, l)
 		}
 	}

@@ -6,13 +6,14 @@ import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 const EnvironmentLabel = "gpulease.dev/environment"
 
 // RequestPhase is where a request is in its life.
-// +kubebuilder:validation:Enum=Pending;Queued;Active;Released;Expired;Reclaimed;Rejected
+// +kubebuilder:validation:Enum=Pending;Queued;Active;Extended;Released;Expired;Reclaimed;Rejected
 type RequestPhase string
 
 const (
 	RequestPending   RequestPhase = "Pending" // waiting for approval
 	RequestQueued    RequestPhase = "Queued"  // approved, waiting for capacity
 	RequestActive    RequestPhase = "Active"
+	RequestExtended  RequestPhase = "Extended" // an extension that has been applied
 	RequestReleased  RequestPhase = "Released"
 	RequestExpired   RequestPhase = "Expired"
 	RequestReclaimed RequestPhase = "Reclaimed"
@@ -37,6 +38,10 @@ type GPURequestSpec struct {
 	// Cluster restricts placement to one cluster. Empty means any.
 	// +optional
 	Cluster string `json:"cluster,omitempty"`
+	// Extends names an active request in this namespace whose lease should last Duration longer.
+	// Resource and count must match it.
+	// +optional
+	Extends string `json:"extends,omitempty"`
 	// RequestedBy is filled in by the cluster from the login. Anything typed here is replaced.
 	// +optional
 	RequestedBy string `json:"requestedBy,omitempty"`
