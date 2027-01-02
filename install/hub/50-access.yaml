@@ -19,13 +19,14 @@ rules:
   - { apiGroups: [gpulease.dev], resources: [approvalpolicies, rolemappings], verbs: [get, list, watch, create, update, patch] }
   - { apiGroups: [""], resources: [namespaces], verbs: [get, list, watch, create, update, patch] }
   - { apiGroups: [gpulease.dev], resources: [gpurequests, gpuapprovals, gpuleases, gpuclusters], verbs: [get, list, watch] }
+  - { apiGroups: [gpulease.dev], resources: [gpureclaims], verbs: [get, list, watch, create, delete] }   # forced reclaim
 ---
 # Source: gpulease-hub/templates/access.yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: { name: gpulease-approver }
 rules:
-  - { apiGroups: [gpulease.dev], resources: [gpurequests, gpuclusters], verbs: [get, list, watch] }
+  - { apiGroups: [gpulease.dev], resources: [gpurequests, gpuclusters, gpureclaims], verbs: [get, list, watch] }
   - { apiGroups: [gpulease.dev], resources: [gpuapprovals], verbs: [get, list, watch, create] }
 ---
 # Source: gpulease-hub/templates/access.yaml
@@ -35,13 +36,14 @@ metadata: { name: gpulease-env-admin }
 rules:
   - { apiGroups: [gpulease.dev], resources: [gpurequests], verbs: [get, list, watch, create, delete] }
   - { apiGroups: [gpulease.dev], resources: [gpuapprovals, gpuleases], verbs: [get, list, watch] }
+  - { apiGroups: [gpulease.dev], resources: [gpureclaims], verbs: [get, list, watch, create, delete] }
 ---
 # Source: gpulease-hub/templates/access.yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: { name: gpulease-viewer }
 rules:
-  - { apiGroups: [gpulease.dev], resources: [gpurequests, gpuapprovals, gpuleases], verbs: [get, list, watch] }
+  - { apiGroups: [gpulease.dev], resources: [gpurequests, gpuapprovals, gpuleases, gpureclaims], verbs: [get, list, watch] }
 ---
 # Source: gpulease-hub/templates/access.yaml
 # The cluster writes the login name; whatever the user typed is replaced.
@@ -72,6 +74,19 @@ spec:
 ---
 # Source: gpulease-hub/templates/access.yaml
 apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata: { name: gpulease-stamp-reclaimer }
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  matchConstraints:
+    resourceRules: [{ apiGroups: [gpulease.dev], apiVersions: ["*"], operations: [CREATE], resources: [gpureclaims] }]
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch: { expression: '[JSONPatch{op: "add", path: "/spec/requestedBy", value: request.userInfo.username}]' }
+---
+# Source: gpulease-hub/templates/access.yaml
+apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingAdmissionPolicyBinding
 metadata: { name: gpulease-stamp-requester }
 spec: { policyName: gpulease-stamp-requester }
@@ -81,6 +96,12 @@ apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingAdmissionPolicyBinding
 metadata: { name: gpulease-stamp-approver }
 spec: { policyName: gpulease-stamp-approver }
+---
+# Source: gpulease-hub/templates/access.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata: { name: gpulease-stamp-reclaimer }
+spec: { policyName: gpulease-stamp-reclaimer }
 ---
 # Source: gpulease-hub/templates/access.yaml
 # An agent may write only about its own cluster.
@@ -100,6 +121,40 @@ spec:
         request.userInfo.username == 'system:serviceaccount:gpulease:gpulease-agent-' +
         (request.resource.resource == 'gpuleases' ? object.spec.cluster : object.metadata.name)
       message: an agent can only write about its own cluster
+---
+# Source: gpulease-hub/templates/access.yaml
+# Forcing is for the super admin; asking is for the environment's own admin.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: gpulease-reclaim }
+spec:
+  failurePolicy: Fail
+  paramKind: { apiVersion: gpulease.dev/v1alpha1, kind: RoleMapping }
+  matchConstraints:
+    resourceRules: [{ apiGroups: [gpulease.dev], apiVersions: ["*"], operations: [CREATE], resources: [gpureclaims] }]
+  variables:
+    - { name: me, expression: "request.userInfo.username" }
+    - { name: groups, expression: "has(request.userInfo.groups) ? request.userInfo.groups : []" }
+    - { name: envs, expression: "has(params.spec.environments) ? params.spec.environments : []" }
+    - name: env
+      expression: >-
+        has(namespaceObject.metadata.labels) && 'gpulease.dev/environment' in namespaceObject.metadata.labels
+        ? namespaceObject.metadata.labels['gpulease.dev/environment'] : ''
+    - name: superAdmin
+      expression: >-
+        has(params.spec.superAdmins) &&
+        ((has(params.spec.superAdmins.users) && variables.me in params.spec.superAdmins.users) ||
+        (has(params.spec.superAdmins.groups) && variables.groups.exists(g, g in params.spec.superAdmins.groups)))
+  validations:
+    - expression: "!(has(object.spec.force) && object.spec.force) || variables.superAdmin"
+      message: only the super admin can force a reclaim
+    - expression: >-
+        (has(object.spec.force) && object.spec.force) || variables.envs.exists(e, e.name == variables.env && has(e.admins) &&
+        ((has(e.admins.users) && variables.me in e.admins.users) ||
+        (has(e.admins.groups) && variables.groups.exists(g, g in e.admins.groups))))
+      message: only an admin of this environment can ask for a reclaim here
+    - expression: "has(object.spec.requestedBy) && object.spec.requestedBy == variables.me"
+      message: requestedBy must be you
 ---
 # Source: gpulease-hub/templates/access.yaml
 apiVersion: admissionregistration.k8s.io/v1
@@ -180,6 +235,15 @@ apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata: { name: gpulease-agent-own-cluster }
 spec: { policyName: gpulease-agent-own-cluster, validationActions: [Deny] }
+---
+# Source: gpulease-hub/templates/access.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: gpulease-reclaim }
+spec:
+  policyName: gpulease-reclaim
+  validationActions: [Deny]
+  paramRef: { name: default, parameterNotFoundAction: Deny }
 ---
 # Source: gpulease-hub/templates/access.yaml
 apiVersion: admissionregistration.k8s.io/v1

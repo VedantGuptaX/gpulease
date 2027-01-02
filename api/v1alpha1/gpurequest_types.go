@@ -61,6 +61,7 @@ type GPURequestStatus struct {
 	CountedAsWholeGPU bool         `json:"countedAsWholeGPU,omitempty"`
 	PolicyGeneration  int64        `json:"policyGeneration,omitempty"`
 	ApproveBy         *metav1.Time `json:"approveBy,omitempty"`
+	QueuedAt          *metav1.Time `json:"queuedAt,omitempty"`
 }
 
 // RequiredApproval is one environment whose admin must approve, and the rules that asked for it.

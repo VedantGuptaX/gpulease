@@ -199,6 +199,10 @@ func (r *RequestReconciler) collect(ctx context.Context, request *v1alpha1.GPURe
 		}
 	}
 	before := request.Status.DeepCopy()
+	if result.Phase == v1alpha1.RequestQueued {
+		queued := metav1.NewTime(r.now())
+		request.Status.QueuedAt = &queued
+	}
 	request.Status.Approvals, request.Status.Phase, request.Status.Message = result.Approvals, result.Phase, result.Message
 	if !equality.Semantic.DeepEqual(before, &request.Status) {
 		if err := r.Status().Update(ctx, request); err != nil {
@@ -296,6 +300,9 @@ func (r *RequestReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&v1alpha1.GPUApproval{}, handler.EnqueueRequestsFromMapFunc(func(_ context.Context, o client.Object) []reconcile.Request {
 			a, ok := o.(*v1alpha1.GPUApproval)
 			if !ok {
+				return nil
+			}
+			if a.Spec.Request == "" {
 				return nil
 			}
 			return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: a.Namespace, Name: a.Spec.Request}}}

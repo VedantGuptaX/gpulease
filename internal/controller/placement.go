@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -37,7 +38,8 @@ func (r *PlacementReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ct
 	var requests v1alpha1.GPURequestList
 	var leases v1alpha1.GPULeaseList
 	var clusters v1alpha1.GPUClusterList
-	for _, l := range []client.ObjectList{&requests, &leases, &clusters} {
+	var reclaims v1alpha1.GPUReclaimList
+	for _, l := range []client.ObjectList{&requests, &leases, &clusters, &reclaims} {
 		if err := reader.List(ctx, l); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -46,7 +48,16 @@ func (r *PlacementReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ct
 	if err := r.Get(ctx, client.ObjectKey{Name: v1alpha1.DefaultPolicyName}, &policy); client.IgnoreNotFound(err) != nil {
 		return ctrl.Result{}, err
 	}
-	next, err := r.age(ctx, requests.Items, leases.Items, policy.Spec, now)
+	reclaimAt := map[types.NamespacedName]time.Time{}
+	for _, rc := range reclaims.Items {
+		if rc.Status.Phase != v1alpha1.ReclaimNoticed || rc.Status.ExecuteAt == nil {
+			continue
+		}
+		for _, t := range rc.Status.Targets {
+			reclaimAt[types.NamespacedName{Namespace: t.Namespace, Name: t.Lease}] = rc.Status.ExecuteAt.Time
+		}
+	}
+	next, err := r.age(ctx, requests.Items, leases.Items, reclaimAt, policy.Spec, now)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -64,6 +75,35 @@ func (r *PlacementReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ct
 		}
 		return 1
 	})
+	wake, err := r.reclaim(ctx, reclaims.Items, requests.Items, leases.Items, clusters.Items, taken, policy.Spec, now)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if wake > 0 && (next == 0 || wake < next) {
+		next = wake
+	}
+	// Capacity being taken back is kept for the request that asked for it.
+	reserved := map[types.NamespacedName]v1alpha1.GPULeaseSpec{}
+	for _, rc := range reclaims.Items {
+		key := types.NamespacedName{Namespace: rc.Namespace, Name: rc.Spec.Request}
+		for _, q := range requests.Items {
+			if rc.Status.Phase == v1alpha1.ReclaimNoticed && q.Namespace == key.Namespace && q.Name == key.Name && q.Status.Phase == v1alpha1.RequestQueued {
+				reserved[key] = v1alpha1.GPULeaseSpec{Cluster: rc.Status.Cluster, Resource: q.Spec.Resource, Count: q.Spec.Count}
+			}
+		}
+	}
+	slices.SortStableFunc(requests.Items, func(a, b v1alpha1.GPURequest) int { // reclaimers first
+		_, first := reserved[types.NamespacedName{Namespace: a.Namespace, Name: a.Name}]
+		_, second := reserved[types.NamespacedName{Namespace: b.Namespace, Name: b.Name}]
+		switch {
+		case first == second:
+			return 0
+		case first:
+			return -1
+		}
+		return 1
+	})
+	var held1h []v1alpha1.GPURequest // waited too long to be passed
 
 	for i := range requests.Items {
 		request := &requests.Items[i]
@@ -77,8 +117,30 @@ func (r *PlacementReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ct
 		case request.Status.Phase != v1alpha1.RequestQueued || request.Spec.Extends != "":
 			continue
 		case !exists:
-			cluster, err := placement.Choose(clusters.Items, taken, request.Spec, now)
+			key := types.NamespacedName{Namespace: request.Namespace, Name: request.Name}
+			others := slices.Clone(taken)
+			for other, spec := range reserved {
+				if other != key {
+					others = append(others, spec)
+				}
+			}
+			open, ahead := notHeld(clusters.Items, held1h, request.Spec)
+			cluster, err := placement.Choose(open, others, request.Spec, now)
+			if err != nil && ahead != "" {
+				err = errors.New("waiting behind " + ahead + ", which has waited longer than " + policy.Spec.HoldAfter.Duration.String())
+			}
 			if err != nil {
+				queued := request.CreationTimestamp.Time
+				if request.Status.QueuedAt != nil {
+					queued = request.Status.QueuedAt.Time
+				}
+				if hold := policy.Spec.HoldAfter.Duration; hold > 0 {
+					if left := queued.Add(hold).Sub(now); left <= 0 {
+						held1h = append(held1h, *request)
+					} else if next == 0 || left < next {
+						next = left
+					}
+				}
 				if request.Status.Message == err.Error() {
 					continue
 				}
@@ -119,6 +181,25 @@ func (r *PlacementReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ct
 	return ctrl.Result{RequeueAfter: next}, nil
 }
 
+// notHeld drops the clusters that a long-waiting request is holding for itself,
+// and names that request. Only clusters big enough to ever serve it are held.
+func notHeld(clusters []v1alpha1.GPUCluster, waiting []v1alpha1.GPURequest, want v1alpha1.GPURequestSpec) ([]v1alpha1.GPUCluster, string) {
+	var open []v1alpha1.GPUCluster
+	var ahead string
+	for _, c := range clusters {
+		i := slices.IndexFunc(waiting, func(w v1alpha1.GPURequest) bool {
+			return w.Spec.Resource == want.Resource && (w.Spec.Cluster == "" || w.Spec.Cluster == c.Name) &&
+				slices.ContainsFunc(c.Status.Pools, func(p v1alpha1.GPUPool) bool { return p.Resource == w.Spec.Resource && p.Total >= int64(w.Spec.Count) })
+		})
+		if i < 0 {
+			open = append(open, c)
+		} else {
+			ahead = waiting[i].Namespace + "/" + waiting[i].Name
+		}
+	}
+	return open, ahead
+}
+
 // SetupWithManager re-runs placement whenever a request, lease or cluster report changes.
 func (r *PlacementReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	one := handler.EnqueueRequestsFromMapFunc(func(context.Context, client.Object) []reconcile.Request {
@@ -129,5 +210,7 @@ func (r *PlacementReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&v1alpha1.GPURequest{}, one).
 		Watches(&v1alpha1.GPULease{}, one).
 		Watches(&v1alpha1.GPUCluster{}, one).
+		Watches(&v1alpha1.GPUReclaim{}, one).
+		Watches(&v1alpha1.GPUApproval{}, one).
 		Complete(r)
 }

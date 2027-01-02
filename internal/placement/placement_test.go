@@ -45,3 +45,33 @@ func TestChoose(t *testing.T) {
 		}
 	}
 }
+
+func TestPick(t *testing.T) {
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	clusters := []v1alpha1.GPUCluster{{ObjectMeta: metav1.ObjectMeta{Name: "a"}, Status: v1alpha1.GPUClusterStatus{
+		LastHeartbeat: metav1.NewTime(now), Pools: []v1alpha1.GPUPool{{Resource: "g", Total: 3}}}}}
+	held := func(name, env string, age int) Held {
+		return Held{ReclaimTarget: v1alpha1.ReclaimTarget{Namespace: env, Lease: name, Environment: env, Count: 1},
+			Cluster: "a", Resource: "g", Granted: now.Add(-time.Duration(age) * time.Hour), Protected: env == "prod"}
+	}
+	all := []Held{held("p", "prod", 1), held("t", "test", 1), held("d", "dev", 5)}
+	leases := []v1alpha1.GPULeaseSpec{{Cluster: "a", Resource: "g", Count: 3}}
+	names := func(count int32, force bool) (out string) {
+		_, got := Pick(clusters, leases, all, v1alpha1.GPURequestSpec{Resource: "g", Count: count}, force, now)
+		for _, h := range got {
+			out += h.Lease
+		}
+		return out
+	}
+	for _, c := range []struct{ got, want string }{
+		{names(1, false), "d"},
+		{names(2, false), "dt"},
+		{names(3, false), "dtp"},
+		{names(3, true), ""}, // force never reaches prod
+		{names(2, true), "dt"},
+	} {
+		if c.got != c.want {
+			t.Errorf("got %q, want %q", c.got, c.want)
+		}
+	}
+}

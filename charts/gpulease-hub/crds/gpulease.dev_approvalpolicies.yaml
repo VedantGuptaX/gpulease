@@ -79,6 +79,11 @@ spec:
                 description: ExpiryWarning is how long before its end a lease shows
                   Expiring.
                 type: string
+              holdAfter:
+                default: 1h
+                description: HoldAfter is how long a request waits before newer ones
+                  may no longer pass it.
+                type: string
               maxDurations:
                 description: MaxDurations limits how long one request or extension
                   may ask for, per environment.

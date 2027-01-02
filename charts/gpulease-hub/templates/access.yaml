@@ -39,12 +39,13 @@ rules:
   - { apiGroups: [gpulease.dev], resources: [approvalpolicies, rolemappings], verbs: [get, list, watch, create, update, patch] }
   - { apiGroups: [""], resources: [namespaces], verbs: [get, list, watch, create, update, patch] }
   - { apiGroups: [gpulease.dev], resources: [gpurequests, gpuapprovals, gpuleases, gpuclusters], verbs: [get, list, watch] }
+  - { apiGroups: [gpulease.dev], resources: [gpureclaims], verbs: [get, list, watch, create, delete] }   # forced reclaim
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: { name: gpulease-approver }
 rules:
-  - { apiGroups: [gpulease.dev], resources: [gpurequests, gpuclusters], verbs: [get, list, watch] }
+  - { apiGroups: [gpulease.dev], resources: [gpurequests, gpuclusters, gpureclaims], verbs: [get, list, watch] }
   - { apiGroups: [gpulease.dev], resources: [gpuapprovals], verbs: [get, list, watch, create] }
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -53,12 +54,13 @@ metadata: { name: gpulease-env-admin }
 rules:
   - { apiGroups: [gpulease.dev], resources: [gpurequests], verbs: [get, list, watch, create, delete] }
   - { apiGroups: [gpulease.dev], resources: [gpuapprovals, gpuleases], verbs: [get, list, watch] }
+  - { apiGroups: [gpulease.dev], resources: [gpureclaims], verbs: [get, list, watch, create, delete] }
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: { name: gpulease-viewer }
 rules:
-  - { apiGroups: [gpulease.dev], resources: [gpurequests, gpuapprovals, gpuleases], verbs: [get, list, watch] }
+  - { apiGroups: [gpulease.dev], resources: [gpurequests, gpuapprovals, gpuleases, gpureclaims], verbs: [get, list, watch] }
 ---
 # The cluster writes the login name; whatever the user typed is replaced.
 apiVersion: admissionregistration.k8s.io/v1
@@ -94,6 +96,56 @@ apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingAdmissionPolicyBinding
 metadata: { name: gpulease-stamp-approver }
 spec: { policyName: gpulease-stamp-approver }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata: { name: gpulease-stamp-reclaimer }
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  matchConstraints:
+    resourceRules: [{ apiGroups: [gpulease.dev], apiVersions: ["*"], operations: [CREATE], resources: [gpureclaims] }]
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch: { expression: '[JSONPatch{op: "add", path: "/spec/requestedBy", value: request.userInfo.username}]' }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata: { name: gpulease-stamp-reclaimer }
+spec: { policyName: gpulease-stamp-reclaimer }
+---
+# Forcing is for the super admin; asking is for the environment's own admin.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: gpulease-reclaim }
+spec:
+  failurePolicy: Fail
+  paramKind: { apiVersion: gpulease.dev/v1alpha1, kind: RoleMapping }
+  matchConstraints:
+    resourceRules: [{ apiGroups: [gpulease.dev], apiVersions: ["*"], operations: [CREATE], resources: [gpureclaims] }]
+  variables:
+    - { name: me, expression: "request.userInfo.username" }
+    - { name: groups, expression: "has(request.userInfo.groups) ? request.userInfo.groups : []" }
+    - { name: envs, expression: "has(params.spec.environments) ? params.spec.environments : []" }
+    - name: env
+      expression: >-
+        has(namespaceObject.metadata.labels) && 'gpulease.dev/environment' in namespaceObject.metadata.labels
+        ? namespaceObject.metadata.labels['gpulease.dev/environment'] : ''
+    - name: superAdmin
+      expression: >-
+        has(params.spec.superAdmins) &&
+        ((has(params.spec.superAdmins.users) && variables.me in params.spec.superAdmins.users) ||
+        (has(params.spec.superAdmins.groups) && variables.groups.exists(g, g in params.spec.superAdmins.groups)))
+  validations:
+    - expression: "!(has(object.spec.force) && object.spec.force) || variables.superAdmin"
+      message: only the super admin can force a reclaim
+    - expression: >-
+        (has(object.spec.force) && object.spec.force) || variables.envs.exists(e, e.name == variables.env && has(e.admins) &&
+        ((has(e.admins.users) && variables.me in e.admins.users) ||
+        (has(e.admins.groups) && variables.groups.exists(g, g in e.admins.groups))))
+      message: only an admin of this environment can ask for a reclaim here
+    - expression: "has(object.spec.requestedBy) && object.spec.requestedBy == variables.me"
+      message: requestedBy must be you
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -165,7 +217,7 @@ spec:
         ((has(params.spec.superAdmins.users) && variables.me in params.spec.superAdmins.users) ||
         (has(params.spec.superAdmins.groups) && variables.groups.exists(g, g in params.spec.superAdmins.groups)))
       message: only a GPULease super admin can set the environment label
-{{- range $name := list "gpulease-approve-own-environment" "gpulease-request-own-environment" "gpulease-environment-label" }}
+{{- range $name := list "gpulease-reclaim" "gpulease-approve-own-environment" "gpulease-request-own-environment" "gpulease-environment-label" }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

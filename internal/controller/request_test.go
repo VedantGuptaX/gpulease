@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/VedantGuptaX/gpulease/api/v1alpha1"
@@ -307,4 +308,88 @@ func TestLifetime(t *testing.T) {
 		t.Fatalf("got %s and %s: prod must be left overdue", lease("dev").Status.Phase, lease("prod").Status.Phase)
 	}
 	want("waiting", v1alpha1.RequestQueued) // prod still holds one of the two GPUs
+}
+
+func TestReclaim(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	start := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	now := start
+	cluster := &v1alpha1.GPUCluster{ObjectMeta: metav1.ObjectMeta{Name: "a"}, Status: v1alpha1.GPUClusterStatus{
+		LastHeartbeat: metav1.NewTime(start), Pools: []v1alpha1.GPUPool{{Resource: "nvidia.com/gpu", Total: 1}}}}
+	policy := &v1alpha1.ApprovalPolicy{ObjectMeta: metav1.ObjectMeta{Name: "default"}, Spec: v1alpha1.ApprovalPolicySpec{
+		ApprovalTimeout: metav1.Duration{Duration: time.Hour}, HoldAfter: metav1.Duration{Duration: time.Hour},
+		EmergencyReclaim: v1alpha1.EmergencyReclaim{Notice: metav1.Duration{Duration: time.Minute}}}}
+	queued := func(ns, env string, at int) *v1alpha1.GPURequest {
+		return &v1alpha1.GPURequest{
+			ObjectMeta: metav1.ObjectMeta{Name: "r", Namespace: ns, UID: types.UID(ns), CreationTimestamp: metav1.NewTime(start.Add(time.Duration(at) * time.Second))},
+			Spec:       v1alpha1.GPURequestSpec{Resource: "nvidia.com/gpu", Count: 1, Duration: metav1.Duration{Duration: 10 * time.Hour}},
+			Status:     v1alpha1.GPURequestStatus{Phase: v1alpha1.RequestQueued, Environment: env},
+		}
+	}
+	setup := func() (client.Client, *PlacementReconciler) {
+		now = start
+		cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cluster.DeepCopy(), policy.DeepCopy(), queued("dev", "dev", 0)).
+			WithStatusSubresource(&v1alpha1.GPURequest{}, &v1alpha1.GPULease{}, &v1alpha1.GPUReclaim{}).Build()
+		return cl, &PlacementReconciler{Client: cl, Now: func() time.Time { return now }}
+	}
+	run := func(r *PlacementReconciler, at time.Duration) {
+		now = start.Add(at)
+		var c v1alpha1.GPUCluster
+		_ = r.Get(context.Background(), types.NamespacedName{Name: "a"}, &c)
+		c.Status.LastHeartbeat = metav1.NewTime(now)
+		_ = r.Update(context.Background(), &c)
+		for range 3 {
+			if _, err := r.Reconcile(context.Background(), ctrl.Request{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	add := func(cl client.Client, o *v1alpha1.GPURequest) {
+		status := o.Status
+		_ = cl.Create(context.Background(), o)
+		o.Status = status
+		_ = cl.Status().Update(context.Background(), o)
+	}
+	phase := func(cl client.Client, ns string) v1alpha1.RequestPhase {
+		var got v1alpha1.GPURequest
+		_ = cl.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "r"}, &got)
+		return got.Status.Phase
+	}
+	reclaimPhase := func(cl client.Client) v1alpha1.ReclaimPhase {
+		var got v1alpha1.GPUReclaim
+		_ = cl.Get(context.Background(), types.NamespacedName{Namespace: "test", Name: "x"}, &got)
+		return got.Status.Phase
+	}
+	for _, c := range []struct {
+		name     string
+		decision v1alpha1.Decision
+		reclaim  v1alpha1.ReclaimPhase
+		dev      v1alpha1.RequestPhase
+		test     v1alpha1.RequestPhase
+	}{
+		{"agreed", v1alpha1.Approve, v1alpha1.ReclaimCompleted, v1alpha1.RequestReclaimed, v1alpha1.RequestActive},
+		{"refused", v1alpha1.Reject, v1alpha1.ReclaimRefused, v1alpha1.RequestActive, v1alpha1.RequestQueued},
+	} {
+		cl, r := setup()
+		run(r, 0)
+		add(cl, queued("test", "test", 1))
+		_ = cl.Create(context.Background(), &v1alpha1.GPUReclaim{ObjectMeta: metav1.ObjectMeta{Name: "x", Namespace: "test", UID: "x"},
+			Spec: v1alpha1.GPUReclaimSpec{Request: "r", Reason: "urgent", RequestedBy: "tom"}})
+		run(r, time.Second)
+		if got := reclaimPhase(cl); got != v1alpha1.ReclaimPending || phase(cl, "dev") != v1alpha1.RequestActive {
+			t.Fatalf("%s: nothing may happen before the holder answers, got %s", c.name, got)
+		}
+		_ = cl.Create(context.Background(), &v1alpha1.GPUApproval{ObjectMeta: metav1.ObjectMeta{Name: "s", Namespace: "test"},
+			Spec: v1alpha1.GPUApprovalSpec{Reclaim: "x", Environment: "dev", Approver: "dana", Decision: c.decision}})
+		run(r, 2*time.Second)
+		if phase(cl, "dev") != v1alpha1.RequestActive {
+			t.Fatalf("%s: the notice period must be respected", c.name)
+		}
+		run(r, 2*time.Minute)
+		if reclaimPhase(cl) != c.reclaim || phase(cl, "dev") != c.dev || phase(cl, "test") != c.test {
+			t.Fatalf("%s: got %s, dev %s, test %s", c.name, reclaimPhase(cl), phase(cl, "dev"), phase(cl, "test"))
+		}
+	}
 }

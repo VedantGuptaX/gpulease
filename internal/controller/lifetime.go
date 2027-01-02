@@ -31,7 +31,7 @@ func protected(environment string, policy v1alpha1.ApprovalPolicySpec) bool {
 // age moves leases to Expiring and Expired. It updates leases in place and returns
 // how long until the next change is due. A protected environment's lease is never
 // expired: it stays Expiring, marked overdue, until its request is deleted.
-func (r *PlacementReconciler) age(ctx context.Context, requests []v1alpha1.GPURequest, leases []v1alpha1.GPULease, policy v1alpha1.ApprovalPolicySpec, now time.Time) (time.Duration, error) {
+func (r *PlacementReconciler) age(ctx context.Context, requests []v1alpha1.GPURequest, leases []v1alpha1.GPULease, reclaimAt map[types.NamespacedName]time.Time, policy v1alpha1.ApprovalPolicySpec, now time.Time) (time.Duration, error) {
 	owner := map[types.NamespacedName]*v1alpha1.GPURequest{}
 	for i := range requests {
 		owner[types.NamespacedName{Namespace: requests[i].Namespace, Name: requests[i].Name}] = &requests[i]
@@ -49,16 +49,27 @@ func (r *PlacementReconciler) age(ctx context.Context, requests []v1alpha1.GPURe
 			continue
 		}
 		end := lease.Spec.ExpiresAt.Time
+		taken, reclaiming := reclaimAt[types.NamespacedName{Namespace: lease.Namespace, Name: lease.Name}]
 		phase, message := v1alpha1.LeaseActive, "granted on cluster "+lease.Spec.Cluster
+		stamp := func(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 		switch {
 		case ended(*lease):
 			phase, message = lease.Status.Phase, "the lease ended"
+			if phase == v1alpha1.LeaseReclaimed {
+				message = "the lease was reclaimed"
+			}
+		case reclaiming && !now.Before(taken):
+			phase, message = v1alpha1.LeaseReclaimed, "the lease was reclaimed"
 		case !now.Before(end) && protected(request.Status.Environment, policy):
-			phase, message = v1alpha1.LeaseExpiring, "overdue since "+end.UTC().Format(time.RFC3339)+": "+request.Status.Environment+" work is left running; delete the request to release it"
+			phase, message = v1alpha1.LeaseExpiring, "overdue since "+stamp(end)+": "+request.Status.Environment+" work is left running; delete the request to release it"
 		case !now.Before(end):
 			phase, message = v1alpha1.LeaseExpired, "the lease ended"
+		case reclaiming:
+			phase, message = v1alpha1.LeaseExpiring, "will be reclaimed at "+stamp(taken)
+			due(taken)
+			due(end)
 		case !now.Before(end.Add(-policy.ExpiryWarning.Duration)):
-			phase, message = v1alpha1.LeaseExpiring, "ends at "+end.UTC().Format(time.RFC3339)
+			phase, message = v1alpha1.LeaseExpiring, "ends at "+stamp(end)
 			due(end)
 		default:
 			due(end.Add(-policy.ExpiryWarning.Duration))
@@ -70,8 +81,11 @@ func (r *PlacementReconciler) age(ctx context.Context, requests []v1alpha1.GPURe
 			}
 		}
 		requestPhase := v1alpha1.RequestActive
-		if ended(*lease) {
+		switch lease.Status.Phase {
+		case v1alpha1.LeaseExpired, v1alpha1.LeaseReleased:
 			requestPhase = v1alpha1.RequestExpired
+		case v1alpha1.LeaseReclaimed:
+			requestPhase = v1alpha1.RequestReclaimed
 		}
 		// a request not yet marked Active is handled by placement
 		if (request.Status.Phase == v1alpha1.RequestActive || ended(*lease)) &&

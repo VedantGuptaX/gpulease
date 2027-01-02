@@ -159,6 +159,9 @@ spec:
               policyGeneration:
                 format: int64
                 type: integer
+              queuedAt:
+                format: date-time
+                type: string
             type: object
         required:
         - spec

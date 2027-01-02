@@ -70,18 +70,22 @@ spec:
               reason:
                 maxLength: 500
                 type: string
+              reclaim:
+                description: Reclaim is the name of a GPUReclaim in the same namespace,
+                  signed by a holder.
+                type: string
               request:
                 description: Request is the name of a GPURequest in the same namespace.
-                minLength: 1
                 type: string
             required:
             - decision
             - environment
-            - request
             type: object
             x-kubernetes-validations:
             - message: a decision cannot be changed
               rule: self == oldSelf
+            - message: name either a request or a reclaim
+              rule: has(self.request) != has(self.reclaim)
         required:
         - spec
         type: object

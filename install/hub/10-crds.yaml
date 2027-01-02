@@ -79,6 +79,11 @@ spec:
                 description: ExpiryWarning is how long before its end a lease shows
                   Expiring.
                 type: string
+              holdAfter:
+                default: 1h
+                description: HoldAfter is how long a request waits before newer ones
+                  may no longer pass it.
+                type: string
               maxDurations:
                 description: MaxDurations limits how long one request or extension
                   may ask for, per environment.
@@ -223,18 +228,22 @@ spec:
               reason:
                 maxLength: 500
                 type: string
+              reclaim:
+                description: Reclaim is the name of a GPUReclaim in the same namespace,
+                  signed by a holder.
+                type: string
               request:
                 description: Request is the name of a GPURequest in the same namespace.
-                minLength: 1
                 type: string
             required:
             - decision
             - environment
-            - request
             type: object
             x-kubernetes-validations:
             - message: a decision cannot be changed
               rule: self == oldSelf
+            - message: name either a request or a reclaim
+              rule: has(self.request) != has(self.reclaim)
         required:
         - spec
         type: object
@@ -458,6 +467,163 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.23.0
+  name: gpureclaims.gpulease.dev
+spec:
+  group: gpulease.dev
+  names:
+    kind: GPUReclaim
+    listKind: GPUReclaimList
+    plural: gpureclaims
+    shortNames:
+    - greclaim
+    singular: gpureclaim
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.request
+      name: Request
+      type: string
+    - jsonPath: .spec.force
+      name: Force
+      type: boolean
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.approvers
+      name: Approvers
+      type: string
+    - jsonPath: .status.executeAt
+      name: Takes-At
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: GPUReclaimSpec asks for capacity back so that a queued request
+              can be granted.
+            properties:
+              force:
+                description: Force skips the holders' approval. Super admin only,
+                  and only if the policy allows it.
+                type: boolean
+              reason:
+                maxLength: 500
+                minLength: 3
+                type: string
+              request:
+                description: Request is the name of a queued GPURequest in the same
+                  namespace.
+                minLength: 1
+                type: string
+              requestedBy:
+                description: RequestedBy is filled in by the cluster from the login.
+                type: string
+            required:
+            - reason
+            - request
+            type: object
+            x-kubernetes-validations:
+            - message: a reclaim cannot be changed; delete it and file a new one
+              rule: self == oldSelf
+          status:
+            description: GPUReclaimStatus is written only by the hub.
+            properties:
+              approvals:
+                items:
+                  description: RequiredApproval is one environment whose admin must
+                    approve, and the rules that asked for it.
+                  properties:
+                    approvedBy:
+                      description: ApprovedBy is empty until that environment has
+                        approved.
+                      type: string
+                    environment:
+                      type: string
+                    rules:
+                      items:
+                        type: string
+                      type: array
+                  required:
+                  - environment
+                  - rules
+                  type: object
+                type: array
+              approveBy:
+                format: date-time
+                type: string
+              approvers:
+                type: string
+              cluster:
+                type: string
+              executeAt:
+                description: ExecuteAt is when the targeted leases end.
+                format: date-time
+                type: string
+              message:
+                type: string
+              phase:
+                description: ReclaimPhase is where a reclaim is in its life.
+                enum:
+                - Pending
+                - Noticed
+                - Completed
+                - Refused
+                - Rejected
+                - Expired
+                - Cancelled
+                type: string
+              targets:
+                items:
+                  description: ReclaimTarget is one lease that would be taken.
+                  properties:
+                    count:
+                      format: int32
+                      type: integer
+                    environment:
+                      type: string
+                    lease:
+                      type: string
+                    namespace:
+                      type: string
+                  required:
+                  - count
+                  - environment
+                  - lease
+                  - namespace
+                  type: object
+                type: array
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
   name: gpurequests.gpulease.dev
 spec:
   group: gpulease.dev
@@ -613,6 +779,9 @@ spec:
               policyGeneration:
                 format: int64
                 type: integer
+              queuedAt:
+                format: date-time
+                type: string
             type: object
         required:
         - spec

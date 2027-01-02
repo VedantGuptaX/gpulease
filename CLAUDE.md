@@ -26,13 +26,13 @@ architecture, layout, build and install. Update both in the same change as the c
 | 2c. Roles and signing | `RoleMapping`, `GPUApproval`, admission policies, `Queued` / `Rejected` | Done |
 | 2d. Placement | `GPULease`, quota and Kueue queue on the GPU cluster | Done |
 | 2e part 1. Expiry | Warning, expiry, release, extension, stopping work, maximum durations | Done |
-| **2e part 2. Reclaim** | Take capacity back early | **Next** |
-| 3. Monitoring | Prometheus, Grafana, DCGM exporter, alerts | Not started |
+| 2e part 2. Reclaim | `GPUReclaim`, forced reclaim, queue fairness | Done |
+| **3. Monitoring** | Prometheus, Grafana, DCGM exporter, alerts | **Next** |
 | 4. CLI and login | `gpulease` command, Dex/OIDC | Not started |
 | 5. Operations | Idle stop, failures, load test | Not started |
 | 6. Release and models | Published images, CI, signed images, docs, vLLM | Not started |
 
-Last finished: 2e part 1. Part 2 completes module 2.
+Last finished: 2e. Module 2 is complete. **Start by giving the owner a plan for module 3.**
 Upgrading from a build without 2d: create the per-cluster agent login (`install/hub/30-agent-access.yaml`), point
 each cluster's `hub-kubeconfig` at it, and apply the CRDs.
 
@@ -53,9 +53,7 @@ Built today:
 
       -> warning, then expiry or release: work stops, capacity returns   Expiring / Expired
 
-Designed but not built (2e part 2):
-
-      -> reclaim -> capacity returns early                              Reclaimed
+      -> GPUReclaim, holders sign, notice -> capacity returns early     Reclaimed
 
 ## Tools and their jobs
 | Tool | Job | State |
@@ -77,7 +75,7 @@ Implemented:
 - The super admin cannot file or sign for others. One person cannot give two approvals.
 - Approval rules are editable policy, not code.
 
-Agreed, not built yet (2e and later):
+Built in 2e (reclaim), and agreed but not built yet (slicing, idle stop):
 - Capacity held by another environment also needs that environment's approval.
 - Borrowed capacity is returned when its owner needs it, with notice (15 minutes by default).
 - The super admin may force a reclaim only if the toggle is on (off by default). A prod admin asks the super admin.
@@ -85,15 +83,10 @@ Agreed, not built yet (2e and later):
 - Only the super admin changes how a GPU is sliced, and only when it is empty.
 - Dev work gets a 4 hour limit and stops after 30 idle minutes.
 
-## Next: 2e part 2 (reclaim)
-Plan agreed, not built. Flow: the requester applies a `GPUReclaim` for their `Queued` request; the hub picks leases
-(dev first, then test); each holder's admin approves or refuses; 15 minutes' notice; work stops; the request is granted.
-- Forced reclaim: super admin only, only with the toggle on, never a protected environment. Logic exists
-  (`approval.Reclaim`, unit tested); nothing calls it.
-- Also in part 2: a request that has waited an hour can no longer be passed by newer ones.
-- Also add the "held by another environment" approval through this flow.
+## Next: module 3 (monitoring)
+Not planned in detail or approved. Scope is under "Later modules".
 
-## After 2e
+## Later modules
 - **3:** central metrics and dashboards: allocation, memory, utilisation, errors, queue and approval wait, idle leases.
   Alerts for failed GPU, unreachable cluster, stuck request. Utilisation for MIG slices needs DCGM profiling metrics.
   Telling approvers about pending requests is suggested after this, not yet agreed.
@@ -111,6 +104,10 @@ Plan agreed, not built. Flow: the requester applies a `GPUReclaim` for their `Qu
 - For up to about 10s after a lease ends, the old quota is still in place while the hub may grant the GPU again.
 - A team with several leases of one size has its newest work stopped first; work is not tied to a particular lease.
 - An overdue protected lease holds its GPUs until someone deletes the request.
+- Nobody is notified of a reclaim: holders must look (`kubectl get gpureclaims -A`).
+- A reclaim takes only leases of the resource asked for; it cannot combine slices into a whole GPU.
+- `maxDurations` limits each request or extension, not the total time with extensions.
+- Changing how a GPU is sliced is not built.
 - The agent may delete any pod on its cluster (its role allows it); it only does so in managed namespaces.
 - Any agent can read all leases.
 - The `gpulease.dev` domain has not been registered by the owner.

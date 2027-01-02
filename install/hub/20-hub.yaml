@@ -13,6 +13,8 @@ rules:
   - { apiGroups: [gpulease.dev], resources: [gpurequests/status], verbs: [update, patch] }
   - { apiGroups: [gpulease.dev], resources: [gpuleases], verbs: [get, list, watch, create, update] }
   - { apiGroups: [gpulease.dev], resources: [gpuleases/status], verbs: [update, patch] }
+  - { apiGroups: [gpulease.dev], resources: [gpureclaims], verbs: [get, list, watch] }
+  - { apiGroups: [gpulease.dev], resources: [gpureclaims/status], verbs: [update, patch] }
   - { apiGroups: [gpulease.dev], resources: [approvalpolicies, gpuclusters], verbs: [get, list, watch] }
   - { apiGroups: [""], resources: [namespaces], verbs: [get, list, watch] }
   - { apiGroups: [gpulease.dev], resources: [rolemappings], verbs: [get, list, watch] }

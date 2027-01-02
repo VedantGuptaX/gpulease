@@ -62,10 +62,14 @@ const (
 )
 
 // GPUApprovalSpec is one signature. It cannot change once filed.
+// +kubebuilder:validation:XValidation:rule="has(self.request) != has(self.reclaim)",message="name either a request or a reclaim"
 type GPUApprovalSpec struct {
 	// Request is the name of a GPURequest in the same namespace.
-	// +kubebuilder:validation:MinLength=1
-	Request string `json:"request"`
+	// +optional
+	Request string `json:"request,omitempty"`
+	// Reclaim is the name of a GPUReclaim in the same namespace, signed by a holder.
+	// +optional
+	Reclaim string `json:"reclaim,omitempty"`
 	// Environment the approver signs for.
 	// +kubebuilder:validation:MinLength=1
 	Environment string   `json:"environment"`

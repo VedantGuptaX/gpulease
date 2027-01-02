@@ -6,7 +6,7 @@ GPUs are expensive and there are never enough of them. GPULease treats every GPU
 you borrow: with an owner, a purpose, an approval and an expiry. Nothing sits reserved and idle.
 
 > **Status: early development.** Clusters can report their GPU capacity to a central hub.
-> Approved requests are granted as leases that expire. Taking capacity back early is not available yet.
+> Request, approve, run, expire and reclaim work. Monitoring and the command-line tool are not available yet.
 
 ## What works today
 - One hub that lists every registered GPU cluster.
@@ -110,6 +110,18 @@ leased GPUs, and Kueue holds further jobs until there is room. Teams need their 
 - `maxDurations` in the policy limits how long one request or extension may ask for (4 hours for `dev`).
 - Pods that were already running when a namespace was handed to GPULease are never stopped.
 
+## Taking capacity back
+When a request is `Queued`, its environment admin can apply a `GPUReclaim` (`examples/reclaim.yaml`).
+
+1. The hub picks the leases to take: `dev` first, then `test`, protected environments last, newest first.
+2. Each holder's admin approves or rejects with a `GPUApproval`. Any rejection means nothing is taken.
+3. After the notice period (15 minutes by default) the leases end and the waiting request is granted.
+
+The super admin may set `force: true` to skip the holders' approval, only if `emergencyReclaim.force.enabled` is on
+(it is off by default) and never against a protected environment. Deleting the reclaim during the notice cancels it.
+
+A request that has waited an hour (`holdAfter`) can no longer be passed by newer ones for the same GPUs.
+
 ## Install with plain YAML
 Replace every `REPLACE_` value in `install/`, then apply. No images are published yet, so build and push your own first
 (`docker build --build-arg CMD=hub .` and `--build-arg CMD=agent .`).
@@ -155,7 +167,7 @@ what it needs to help you install and extend GPULease.
 - [x] Roles, approving and rejecting
 - [x] Placement, with quotas and Kueue queues on each cluster
 - [x] Lease expiry, release and extension
-- [ ] Reclaim
+- [x] Reclaim
 - [ ] Monitoring dashboards and alerts
 - [ ] `gpulease` command-line tool
 - [ ] Published images and charts

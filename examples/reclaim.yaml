@@ -1,0 +1,15 @@
+# Ask for capacity back so a Queued request can be granted. Filed by the admin of that environment.
+#   kubectl apply -f examples/reclaim.yaml
+apiVersion: gpulease.dev/v1alpha1
+kind: GPUReclaim
+metadata: { name: serving-needs-gpu, namespace: team-prod }
+spec:
+  request: serving          # a Queued GPURequest in this namespace
+  reason: release tonight
+  # force: true             # super admin only, off unless the policy allows it
+---
+# The holder answers (apply separately, as an admin of the holding environment):
+# apiVersion: gpulease.dev/v1alpha1
+# kind: GPUApproval
+# metadata: { name: serving-needs-gpu-dev, namespace: team-prod }
+# spec: { reclaim: serving-needs-gpu, environment: dev, decision: Approve }   # or Reject

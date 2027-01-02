@@ -68,6 +68,10 @@ type ApprovalPolicySpec struct {
 	// +kubebuilder:validation:Type=string
 	// +kubebuilder:default="15m"
 	ExpiryWarning metav1.Duration `json:"expiryWarning,omitempty"`
+	// HoldAfter is how long a request waits before newer ones may no longer pass it.
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:default="1h"
+	HoldAfter metav1.Duration `json:"holdAfter,omitempty"`
 	// MaxDurations limits how long one request or extension may ask for, per environment.
 	// +optional
 	MaxDurations []MaxDuration `json:"maxDurations,omitempty"`
