@@ -8,6 +8,8 @@ metadata: { name: {{ .Release.Name }} }
 rules:
   - { apiGroups: [gpulease.dev], resources: [gpurequests], verbs: [get, list, watch] }
   - { apiGroups: [gpulease.dev], resources: [gpurequests/status], verbs: [update, patch] }
+  - { apiGroups: [gpulease.dev], resources: [gpuleases], verbs: [get, list, watch, create] }
+  - { apiGroups: [gpulease.dev], resources: [gpuleases/status], verbs: [update, patch] }
   - { apiGroups: [gpulease.dev], resources: [approvalpolicies, gpuclusters], verbs: [get, list, watch] }
   - { apiGroups: [""], resources: [namespaces], verbs: [get, list, watch] }
   - { apiGroups: [gpulease.dev], resources: [rolemappings], verbs: [get, list, watch] }

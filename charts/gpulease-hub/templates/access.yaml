@@ -1,3 +1,36 @@
+# Agents: bind one service account per cluster, named gpulease-agent-<cluster>.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: gpulease-agent }
+rules:
+  - { apiGroups: [gpulease.dev], resources: [gpuclusters], verbs: [get, list, create] }
+  - { apiGroups: [gpulease.dev], resources: [gpuclusters/status], verbs: [get, update, patch] }
+  - { apiGroups: [gpulease.dev], resources: [gpuleases], verbs: [get, list] }
+  - { apiGroups: [gpulease.dev], resources: [gpuleases/status], verbs: [update, patch] }
+---
+# An agent may write only about its own cluster.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: gpulease-agent-own-cluster }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [gpulease.dev], apiVersions: ["*"], operations: [CREATE, UPDATE], resources: [gpuclusters, gpuclusters/status, gpuleases/status] }
+  matchConditions:
+    - name: is-an-agent
+      expression: "request.userInfo.username.startsWith('system:serviceaccount:{{ .Release.Namespace }}:gpulease-agent')"
+  validations:
+    - expression: >-
+        request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:gpulease-agent-' +
+        (request.resource.resource == 'gpuleases' ? object.spec.cluster : object.metadata.name)
+      message: an agent can only write about its own cluster
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: gpulease-agent-own-cluster }
+spec: { policyName: gpulease-agent-own-cluster, validationActions: [Deny] }
+---
 # Roles the hub binds to people according to the RoleMapping.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole

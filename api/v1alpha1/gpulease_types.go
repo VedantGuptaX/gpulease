@@ -6,6 +6,14 @@ import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 // +kubebuilder:validation:Enum=Active;Expiring;Released;Expired;Reclaimed
 type LeasePhase string
 
+const (
+	LeaseActive    LeasePhase = "Active"
+	LeaseExpiring  LeasePhase = "Expiring"
+	LeaseReleased  LeasePhase = "Released"
+	LeaseExpired   LeasePhase = "Expired"
+	LeaseReclaimed LeasePhase = "Reclaimed"
+)
+
 // GPULeaseSpec is capacity granted to a request. Only the expiry may change.
 // +kubebuilder:validation:XValidation:rule="self.request == oldSelf.request && self.cluster == oldSelf.cluster && self.resource == oldSelf.resource && self.count == oldSelf.count",message="only expiresAt can change"
 type GPULeaseSpec struct {
@@ -17,9 +25,14 @@ type GPULeaseSpec struct {
 	ExpiresAt metav1.Time `json:"expiresAt"`
 }
 
-// GPULeaseStatus is written only by the hub.
+// GPULeaseStatus: the hub sets the phase, the cluster's agent sets ready and message.
 type GPULeaseStatus struct {
 	Phase LeasePhase `json:"phase,omitempty"`
+	// Ready is set by the cluster's agent once the allowance exists there.
+	// +optional
+	Ready bool `json:"ready,omitempty"`
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -29,6 +42,7 @@ type GPULeaseStatus struct {
 // +kubebuilder:printcolumn:name="Resource",type=string,JSONPath=`.spec.resource`
 // +kubebuilder:printcolumn:name="Count",type=integer,JSONPath=`.spec.count`
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
+// +kubebuilder:printcolumn:name="Ready",type=boolean,JSONPath=`.status.ready`
 // +kubebuilder:printcolumn:name="Expires",type=string,JSONPath=`.spec.expiresAt`
 type GPULease struct {
 	metav1.TypeMeta   `json:",inline"`

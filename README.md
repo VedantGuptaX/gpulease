@@ -6,7 +6,7 @@ GPUs are expensive and there are never enough of them. GPULease treats every GPU
 you borrow: with an owner, a purpose, an approval and an expiry. Nothing sits reserved and idle.
 
 > **Status: early development.** Clusters can report their GPU capacity to a central hub.
-> Requests can be filed, approved and rejected. Approved requests wait in `Queued`: leases are not granted yet.
+> Approved requests are placed on a cluster and granted as leases. Leases do not expire on their own yet.
 
 ## What works today
 - One hub that lists every registered GPU cluster.
@@ -14,6 +14,7 @@ you borrow: with an owner, a purpose, an approval and an expiry. Nothing sits re
 - GPU requests: filed per namespace, validated, and immutable once filed. The namespace label sets the environment.
 - Approval rules you can edit: each request records which environment admins must approve it, and expires if unanswered.
 - Roles and signing: environment admins file, approve and reject; members view. The cluster records who did it.
+- Placement: an approved request is granted on a cluster with room, and the team's namespace there is limited to what it holds.
 - Argo CD ApplicationSets that install Kueue and the NVIDIA GPU Operator on registered clusters.
 
 ```console
@@ -85,6 +86,19 @@ rejects the request, and decisions cannot be changed. The super admin cannot sig
 
 Pending requests are not announced yet: approvers need to check `kubectl get gpurequests -A`.
 
+## Running work on a lease
+```bash
+kubectl get gpuleases -A      # on the hub: which cluster, and whether it is ready
+```
+On that cluster, submit jobs to the namespace with the same name as on the hub. A `ResourceQuota` limits it to the
+leased GPUs, and Kueue holds further jobs until there is room. Teams need their own login there; the built-in
+`edit` role lets them run jobs but not change the limit.
+
+- A namespace that already exists on the GPU cluster is left alone until it is labelled `gpulease.dev/managed=true`.
+- Only managed namespaces are limited. Other namespaces can still use GPUs; their usage is counted.
+- Deleting a request removes its allowance. Jobs already running are not stopped.
+- Approved requests that do not fit stay `Queued`. Older ones are tried first, but a smaller one may pass a larger one.
+
 ## Install with plain YAML
 Replace every `REPLACE_` value in `install/`, then apply. No images are published yet, so build and push your own first
 (`docker build --build-arg CMD=hub .` and `--build-arg CMD=agent .`).
@@ -128,7 +142,8 @@ what it needs to help you install and extend GPULease.
 - [x] `GPURequest` and `GPULease` resources
 - [x] Configurable approval policies
 - [x] Roles, approving and rejecting
-- [ ] Placement, expiry and reclaim through Kueue
+- [x] Placement, with quotas and Kueue queues on each cluster
+- [ ] Lease expiry and reclaim
 - [ ] Monitoring dashboards and alerts
 - [ ] `gpulease` command-line tool
 - [ ] Published images and charts

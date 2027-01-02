@@ -61,7 +61,7 @@ func TestDiscover(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := Discover(c.nodes, c.pods)
+			got := Discover(c.nodes, c.pods, map[string]bool{"": true})
 			if len(got) == 0 && len(c.want) == 0 {
 				return
 			}
@@ -69,5 +69,17 @@ func TestDiscover(t *testing.T) {
 				t.Errorf("got  %+v\nwant %+v", got, c.want)
 			}
 		})
+	}
+}
+
+func TestDiscoverExternalUsage(t *testing.T) {
+	node := corev1.Node{Status: corev1.NodeStatus{Allocatable: corev1.ResourceList{"nvidia.com/gpu": resource.MustParse("4")}}}
+	pod := func(ns, n string) corev1.Pod {
+		return corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: ns}, Spec: corev1.PodSpec{NodeName: "n", Containers: []corev1.Container{{
+			Resources: corev1.ResourceRequirements{Limits: corev1.ResourceList{"nvidia.com/gpu": resource.MustParse(n)}}}}}}
+	}
+	got := Discover([]corev1.Node{node}, []corev1.Pod{pod("leased", "1"), pod("other", "2")}, map[string]bool{"leased": true})
+	if len(got) != 1 || got[0].Used != 3 || got[0].External != 2 {
+		t.Fatalf("got %+v", got)
 	}
 }

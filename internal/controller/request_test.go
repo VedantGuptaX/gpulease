@@ -164,3 +164,55 @@ func TestSigning(t *testing.T) {
 		}
 	}
 }
+
+func TestPlacement(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	cluster := &v1alpha1.GPUCluster{ObjectMeta: metav1.ObjectMeta{Name: "a"}, Status: v1alpha1.GPUClusterStatus{
+		LastHeartbeat: metav1.NewTime(now), Pools: []v1alpha1.GPUPool{{Resource: "nvidia.com/gpu", Total: 1, Free: 1}}}}
+	queued := func(name string, at int) *v1alpha1.GPURequest {
+		return &v1alpha1.GPURequest{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team", UID: types.UID(name), CreationTimestamp: metav1.NewTime(now.Add(time.Duration(at) * time.Second))},
+			Spec:       v1alpha1.GPURequestSpec{Resource: "nvidia.com/gpu", Count: 1, Duration: metav1.Duration{Duration: time.Hour}},
+			Status:     v1alpha1.GPURequestStatus{Phase: v1alpha1.RequestQueued},
+		}
+	}
+	first, second := queued("z-first", 0), queued("a-second", 1)
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cluster, first, second).
+		WithStatusSubresource(first, second, &v1alpha1.GPULease{}).Build()
+	r := &PlacementReconciler{Client: cl, Now: func() time.Time { return now }}
+	run := func() {
+		for range 2 {
+			if _, err := r.Reconcile(context.Background(), ctrl.Request{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	phase := func(name string) v1alpha1.RequestPhase {
+		var got v1alpha1.GPURequest
+		if err := cl.Get(context.Background(), types.NamespacedName{Namespace: "team", Name: name}, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got.Status.Phase
+	}
+	run()
+	if phase("z-first") != v1alpha1.RequestActive || phase("a-second") != v1alpha1.RequestQueued {
+		t.Fatalf("oldest must win the last GPU: %s %s", phase("z-first"), phase("a-second"))
+	}
+	var leases v1alpha1.GPULeaseList
+	if err := cl.List(context.Background(), &leases); err != nil || len(leases.Items) != 1 {
+		t.Fatalf("want one lease, got %d %v", len(leases.Items), err)
+	}
+	if lease := leases.Items[0]; lease.Spec.Cluster != "a" || !lease.Spec.ExpiresAt.Time.Equal(now.Add(time.Hour)) {
+		t.Fatalf("bad lease %+v", lease.Spec)
+	}
+	if err := cl.Delete(context.Background(), &leases.Items[0]); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if phase("z-first") != v1alpha1.RequestReleased || phase("a-second") != v1alpha1.RequestActive {
+		t.Fatalf("freed GPU must go to the next: %s %s", phase("z-first"), phase("a-second"))
+	}
+}

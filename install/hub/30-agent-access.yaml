@@ -1,17 +1,11 @@
-# The identity agents use to report to the hub.
+# The login for one cluster's agent. Apply a copy per GPU cluster, replacing REPLACE_WITH_CLUSTER_NAME.
+# The ClusterRole it binds is in 50-access.yaml.
 apiVersion: v1
 kind: ServiceAccount
-metadata: { name: gpulease-agent, namespace: gpulease }
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata: { name: gpulease-agent }
-rules:
-  - { apiGroups: [gpulease.dev], resources: [gpuclusters], verbs: [get, list, create] }
-  - { apiGroups: [gpulease.dev], resources: [gpuclusters/status], verbs: [get, update, patch] }
+metadata: { name: gpulease-agent-REPLACE_WITH_CLUSTER_NAME, namespace: gpulease }
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
-metadata: { name: gpulease-agent }
+metadata: { name: gpulease-agent-REPLACE_WITH_CLUSTER_NAME }
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: gpulease-agent }
-subjects: [{ kind: ServiceAccount, name: gpulease-agent, namespace: gpulease }]
+subjects: [{ kind: ServiceAccount, name: gpulease-agent-REPLACE_WITH_CLUSTER_NAME, namespace: gpulease }]

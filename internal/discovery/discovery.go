@@ -22,7 +22,8 @@ func isGPU(name corev1.ResourceName) bool {
 
 // Discover returns one pool per NVIDIA GPU resource found on the nodes, sorted by Resource.
 // Capacity comes from node allocatable; usage from the limits of pods bound to a node.
-func Discover(nodes []corev1.Node, pods []corev1.Pod) []v1alpha1.GPUPool {
+// Usage by namespaces not in managed is also reported as External.
+func Discover(nodes []corev1.Node, pods []corev1.Pod, managed map[string]bool) []v1alpha1.GPUPool {
 	pools := map[corev1.ResourceName]*v1alpha1.GPUPool{}
 
 	for _, node := range nodes {
@@ -51,6 +52,9 @@ func Discover(nodes []corev1.Node, pods []corev1.Pod) []v1alpha1.GPUPool {
 			for name, quantity := range container.Resources.Limits {
 				if pool, ok := pools[name]; ok {
 					pool.Used += quantity.Value()
+					if !managed[pod.Namespace] {
+						pool.External += quantity.Value()
+					}
 				}
 			}
 		}

@@ -29,6 +29,9 @@ spec:
     - jsonPath: .status.phase
       name: Phase
       type: string
+    - jsonPath: .status.ready
+      name: Ready
+      type: boolean
     - jsonPath: .spec.expiresAt
       name: Expires
       type: string
@@ -82,8 +85,11 @@ spec:
               rule: self.request == oldSelf.request && self.cluster == oldSelf.cluster
                 && self.resource == oldSelf.resource && self.count == oldSelf.count
           status:
-            description: GPULeaseStatus is written only by the hub.
+            description: 'GPULeaseStatus: the hub sets the phase, the cluster''s agent
+              sets ready and message.'
             properties:
+              message:
+                type: string
               phase:
                 description: LeasePhase is the state of a granted lease.
                 enum:
@@ -93,6 +99,10 @@ spec:
                 - Expired
                 - Reclaimed
                 type: string
+              ready:
+                description: Ready is set by the cluster's agent once the allowance
+                  exists there.
+                type: boolean
             type: object
         required:
         - spec

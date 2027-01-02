@@ -10,6 +10,9 @@ kind: ClusterRole
 metadata: { name: gpulease-agent }
 rules:
   - { apiGroups: [""], resources: [nodes, pods], verbs: [get, list, watch] }
+  - { apiGroups: [""], resources: [namespaces], verbs: [get, list, watch, create] }
+  - { apiGroups: [""], resources: [resourcequotas], verbs: [get, list, watch, create, update] }
+  - { apiGroups: [kueue.x-k8s.io], resources: [resourceflavors, clusterqueues, localqueues], verbs: [get, list, watch, create, update] }
 ---
 # Source: gpulease-agent/templates/agent.yaml
 apiVersion: rbac.authorization.k8s.io/v1

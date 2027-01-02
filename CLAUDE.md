@@ -24,14 +24,12 @@ architecture, layout, build and install. Update both in the same change as the c
 | 2a. Requests | `GPURequest`, `GPULease` type, hub controller | Done |
 | 2b. Approval rules | `ApprovalPolicy`, who must approve, expiry of unanswered requests | Done |
 | 2c. Roles and signing | `RoleMapping`, `GPUApproval`, admission policies, `Queued` / `Rejected` | Done |
-| **2d. Placement** | Put a `Queued` request on a cluster and give it GPUs | **Next** |
-| 2e. Expiry and reclaim | Capacity returns to the pool | Not started |
+| 2d. Placement | `GPULease`, quota and Kueue queue on the GPU cluster | Done |
+| **2e. Expiry and reclaim** | Capacity returns to the pool | **Next** |
 | 3. Monitoring | Prometheus, Grafana, DCGM exporter, alerts | Not started |
 | 4. CLI and login | `gpulease` command, Dex/OIDC | Not started |
 | 5. Operations | Idle stop, failures, load test | Not started |
 | 6. Release and models | Published images, CI, signed images, docs, vLLM | Not started |
-
-2c is commit `4f28f16`.
 
 ## Workflow of a request
 Built today:
@@ -45,11 +43,13 @@ Built today:
       -> filing counts for the own environment; one person signs once
       -> all signed: Queued | any rejection: Rejected | too late: Expired
 
-Designed but not built (2d and 2e):
+      -> hub picks a cluster with free capacity and creates GPULease    status Active
+      -> that cluster's agent sets ResourceQuota and Kueue queue        lease ready
+      -> the team submits jobs there
 
-    Queued -> hub picks a cluster with free capacity -> hub creates GPULease        status Active
-      -> that cluster's agent sees the lease -> sets up Kueue -> workload runs on the GPU or slice
-      -> expiry, release or reclaim -> capacity returns                  Released / Expired / Reclaimed
+Designed but not built (2e):
+
+      -> expiry, release or reclaim -> capacity returns                 Released / Expired / Reclaimed
 
 ## Tools and their jobs
 | Tool | Job | State |
@@ -59,7 +59,7 @@ Designed but not built (2d and 2e):
 | Helm | Installs hub and agent | In use |
 | Argo CD ApplicationSets | Installs Kueue and the GPU Operator on each GPU cluster | In use |
 | NVIDIA GPU Operator | Drivers, device plugin, MIG (mixed strategy) | Configured in `deploy/argocd` |
-| Kueue | Queueing and quota on each GPU cluster | Installed, **not yet used by GPULease** |
+| Kueue | Queueing and quota on each GPU cluster | In use: queues jobs within the quota |
 | Prometheus, Grafana, DCGM | Monitoring | Phase 3 |
 | Dex | Login | Phase 4 |
 
@@ -71,7 +71,7 @@ Implemented:
 - The super admin cannot file or sign for others. One person cannot give two approvals.
 - Approval rules are editable policy, not code.
 
-Agreed, waiting for leases (2d/2e):
+Agreed, not built yet (2e and later):
 - Capacity held by another environment also needs that environment's approval.
 - Borrowed capacity is returned when its owner needs it, with notice (15 minutes by default).
 - The super admin may force a reclaim only if the toggle is on (off by default). A prod admin asks the super admin.
@@ -79,24 +79,15 @@ Agreed, waiting for leases (2d/2e):
 - Only the super admin changes how a GPU is sliced, and only when it is empty.
 - Dev work gets a 4 hour limit and stops after 30 idle minutes.
 
-## Next: 2d (placement)
-Not planned in detail or approved. Start by giving the owner a plan that answers these:
-1. **What runs?** `GPURequest` has no image or pod spec. Either the lease gives the namespace a Kueue quota and users
-   submit their own jobs, or the request carries a workload template. The owner must choose.
-2. **Which cluster?** Honour `spec.cluster`; otherwise choose one with enough free capacity. Treat a stale heartbeat as
-   unavailable. Define "stale".
-3. **No double booking.** Only the hub grants. Subtract active leases that the agent's usage report does not show yet.
-4. **How the agent learns of leases.** It connects out, so it has to read them from the hub. Its role
-   (`install/hub/30-agent-access.yaml`) covers only `gpuclusters`.
-5. **Per-cluster identity.** Today any agent identity can update any cluster's status. Fix this before agents act on leases.
-6. **Who can see and delete.** Env admins can delete requests; deleting an active one must release its lease.
+## Next: 2e (expiry and reclaim)
+Not planned in detail or approved. The plan must cover:
+- Expire a lease at `expiresAt`, release, and extension requests.
+- **Stop running jobs** when a lease ends; today only the quota drops.
+- Reclaim: the decision logic exists (`approval.Reclaim`, unit tested); nothing calls it.
+- Add the "held by another environment" approval.
+- Starvation: a large queued request can be passed by smaller ones.
 
-Done when an approved request runs on a GPU or slice in the chosen cluster, a request with no free capacity stays
-`Queued`, and all earlier checks still pass.
-
-## After 2d
-- **2e:** expire leases, release, extension requests, reclaim. The decision logic exists (`approval.Reclaim`, unit tested);
-  nothing calls it. Add the "held by another environment" approval.
+## After 2e
 - **3:** central metrics and dashboards: allocation, memory, utilisation, errors, queue and approval wait, idle leases.
   Alerts for failed GPU, unreachable cluster, stuck request. Utilisation for MIG slices needs DCGM profiling metrics.
   Telling approvers about pending requests is suggested after this, not yet agreed.
@@ -110,6 +101,9 @@ Done when an approved request runs on a GPU or slice in the chosen cluster, a re
 - No images are published.
 - GPUs used by init or sidecar containers are not counted; cordoned or unhealthy nodes may show as free.
 - `kubectl get gpuclusters` columns show the first pool only.
+- Only managed namespaces are limited; a lease does not stop other namespaces from using a free GPU.
+- For up to about 10s after a lease is removed, the old quota is still in place while the hub may grant the GPU again.
+- Any agent can read all leases.
 - The `gpulease.dev` domain has not been registered by the owner.
 
 ## Checking your work

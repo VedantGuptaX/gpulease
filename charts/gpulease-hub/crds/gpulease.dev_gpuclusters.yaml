@@ -60,6 +60,11 @@ spec:
                   description: GPUPool is the capacity of one GPU resource in a cluster,
                     for example whole H200s or one MIG size.
                   properties:
+                    external:
+                      description: External is the part of Used held by namespaces
+                        GPULease does not manage.
+                      format: int64
+                      type: integer
                     free:
                       format: int64
                       type: integer

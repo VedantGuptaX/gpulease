@@ -15,6 +15,9 @@ var (
 	AddToScheme   = SchemeBuilder.AddToScheme
 )
 
+// ManagedLabel marks a namespace on a GPU cluster whose GPU limit is set by GPULease.
+const ManagedLabel = "gpulease.dev/managed"
+
 // GPUPool is the capacity of one GPU resource in a cluster, for example whole H200s or one MIG size.
 type GPUPool struct {
 	Resource  string `json:"resource"` // Kubernetes resource name, e.g. nvidia.com/gpu
@@ -23,6 +26,9 @@ type GPUPool struct {
 	Total     int64  `json:"total"`
 	Used      int64  `json:"used"`
 	Free      int64  `json:"free"`
+	// External is the part of Used held by namespaces GPULease does not manage.
+	// +optional
+	External int64 `json:"external,omitempty"`
 }
 
 // GPUClusterStatus is written by the agent running in that cluster.

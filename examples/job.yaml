@@ -1,0 +1,15 @@
+# Run on the GPU cluster named in the lease, in the namespace the request was filed in:
+#   kubectl apply -f examples/job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata: { name: gpu-job, namespace: team-dev }
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: work
+          image: registry.k8s.io/pause:3.10   # replace with your own image
+          resources:
+            requests: { cpu: 100m }
+            limits: { nvidia.com/gpu: 1 }
